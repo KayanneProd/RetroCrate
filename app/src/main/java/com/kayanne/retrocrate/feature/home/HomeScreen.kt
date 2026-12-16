@@ -161,7 +161,20 @@ internal fun HomeContent(
                 item("popular") {
                     GameRail(
                         title = "Popular now",
+                        subtitle = "Recent games people are looking up this month",
                         games = uiState.popular,
+                        onGameClick = { onOpenGame(it.id) },
+                        onGameFocused = onShelfGame,
+                        capsuleHeight = railHeight,
+                    )
+                }
+            }
+            if (uiState.trendingClassics.isNotEmpty()) {
+                item("trending-classics") {
+                    GameRail(
+                        title = "Trending classics",
+                        subtitle = "Older games getting attention right now",
+                        games = uiState.trendingClassics,
                         onGameClick = { onOpenGame(it.id) },
                         onGameFocused = onShelfGame,
                         capsuleHeight = railHeight,

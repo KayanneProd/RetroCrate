@@ -5,13 +5,15 @@ import android.util.Log
 import com.kayanne.retrocrate.data.persistence.CatalogStore
 import com.kayanne.retrocrate.data.persistence.SettingsStore
 import com.kayanne.retrocrate.data.source.FranchiseBuilder
-import com.kayanne.retrocrate.data.source.PopularityService
 import com.kayanne.retrocrate.data.source.RomMatcher
 import com.kayanne.retrocrate.data.source.RomSource
 import com.kayanne.retrocrate.data.source.ShovelwareFilter
 import com.kayanne.retrocrate.data.source.TitleSearch
 import com.kayanne.retrocrate.data.source.isEnglishRegion
 import com.kayanne.retrocrate.data.source.libretro.LibretroCatalogSource
+import com.kayanne.retrocrate.data.source.popularity.FeaturedPicker
+import com.kayanne.retrocrate.data.source.popularity.PopularRanking
+import com.kayanne.retrocrate.data.source.popularity.WikipediaPopularity
 import com.kayanne.retrocrate.data.source.openvgdb.OpenVgdbSource
 import com.kayanne.retrocrate.data.source.switchcatalog.SwitchCatalogSource
 import com.kayanne.retrocrate.data.source.titledb.TitledbSource
@@ -59,9 +61,9 @@ sealed interface SwitchSyncState {
 // Switch catalog comes from a bundled JSON asset (OpenVGDB has no Switch data). Everything merges
 // into one observable catalog the whole app reads from.
 //
-// Home rails are entirely data-driven — no hardcoded title lists. "Popular" comes from a live
-// Internet Archive popularity signal; the carousel and "Discover" are diverse samples reshuffled
-// daily, so Home stays current and never shows the same thing every time.
+// Home rails are entirely data-driven — no hardcoded title lists. "Popular now" and "Trending
+// classics" come from how often each game was looked up on Wikipedia this month; the carousel
+// rotates through those and the newest releases, skipping what it showed recently.
 object GameCatalogRepository : GameRepository {
 
     private const val TAG = "Catalog"
@@ -179,8 +181,12 @@ object GameCatalogRepository : GameRepository {
     }
 
     private fun kickOffBackgroundRefresh() {
-        bgScope.launch { PopularityService.refresh() }
-        bgScope.launch { refreshExternalReleases() }
+        appContext?.let { context -> bgScope.launch { WikipediaPopularity.loadCache(context) } }
+        // Popularity after the Switch sync, so new Switch releases are part of the weekly lookup.
+        bgScope.launch {
+            refreshExternalReleases()
+            refreshPopularity()
+        }
         bgScope.launch { refreshLibretroCatalogs() }
     }
 
@@ -252,6 +258,21 @@ object GameCatalogRepository : GameRepository {
         }
     }
 
+    // The titles worth asking Wikipedia about: English-region games with box art (others rarely have
+    // an English article under that name) and recognizable Switch releases (not shovelware).
+    private suspend fun refreshPopularity() {
+        val context = appContext ?: return
+        val titles = _catalog.value.asSequence()
+            .filter { it.boxArtUrl != null }
+            .filter { game ->
+                if (game.platform == Platform.SWITCH) TitledbSource.isNewArrivalQuality(game)
+                else isEnglishRegion(game.sources.firstOrNull()?.region)
+            }
+            .map { it.title }
+            .toList()
+        WikipediaPopularity.refresh(context, titles)
+    }
+
     private suspend fun loadSwitchGames(): List<Game> {
         val context = appContext ?: return emptyList()
         return runCatching { SwitchCatalogSource.fetchCatalog(context) }.getOrElse {
@@ -260,37 +281,59 @@ object GameCatalogRepository : GameRepository {
         }
     }
 
-    // Reshuffled each time Home is (re)opened (HomeViewModel) so the hero never feels static.
-    private val featuredNonce = MutableStateFlow(Random.nextLong())
+    // Popularity, ranked once per catalog/stats change and shared by the rails and the carousel.
+    private val ranked: StateFlow<List<PopularRanking.Ranked>> =
+        combine(filteredCatalog, WikipediaPopularity.stats) { games, stats -> PopularRanking.rank(games, stats) }
+            .flowOn(Dispatchers.Default)
+            .stateIn(bgScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    private fun currentYear(): Int = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
+
+    // The carousel remembers what it showed (across launches), so each visit to Home brings games
+    // you haven't just seen. A new seed is drawn per visit; within a visit the picks stay put.
+    private data class FeaturedSeed(val nonce: Long, val exclude: Set<String>)
+
+    private val featuredSeed = MutableStateFlow(FeaturedSeed(Random.nextLong(), emptySet()))
+    @Volatile private var lastFeatured: List<String> = emptyList()
+    private val featuredHistory = ArrayDeque<String>()
+
+    private fun prefs() = appContext?.getSharedPreferences("featured", Context.MODE_PRIVATE)
 
     fun reshuffleFeatured() {
-        featuredNonce.value = Random.nextLong()
+        synchronized(featuredHistory) {
+            if (featuredHistory.isEmpty()) {
+                prefs()?.getString(KEY_FEATURED_HISTORY, null)?.split(',')?.filter { it.isNotBlank() }
+                    ?.let { featuredHistory.addAll(it) }
+            }
+            // What the last visit showed is now "seen". Keep about three visits' worth.
+            for (id in lastFeatured) {
+                featuredHistory.remove(id)
+                featuredHistory.addFirst(id)
+            }
+            while (featuredHistory.size > FEATURED_COUNT * 3) featuredHistory.removeLast()
+            prefs()?.edit()?.putString(KEY_FEATURED_HISTORY, featuredHistory.joinToString(","))?.apply()
+            featuredSeed.value = FeaturedSeed(Random.nextLong(), featuredHistory.toSet())
+        }
     }
 
-    // The carousel: explicitly "new + popular", a fresh mix each visit. Half genuinely-newest
-    // releases (Switch quality-gated so they're recognizable, not shovelware) + half live-popular
-    // (IA download counts ∩ catalog), shuffled by a rotating nonce. Deliberately does NOT spread one
-    // game per platform — that old `diverseSample` behaviour forced an entry from every platform onto
-    // the hero (so a GameCube favourite like Harry Potter showed up every single time); the hero is
-    // now whatever's new + popular, different on each open.
+    // The carousel: what's popular now, a trending classic, a brand-new release, in turn.
     override fun observeFeatured(): Flow<List<Game>> =
-        combine(filteredCatalog, PopularityService.popularTitles, featuredNonce) { games, popular, nonce ->
-            val withArt = games.filter { it.boxArtUrl != null && it.sources.isNotEmpty() }
-            val byNorm = HashMap<String, Game>()
-            for (game in withArt) byNorm.putIfAbsent(RomMatcher.normalizeTitle(game.title), game)
-
-            val newest = withArt
+        combine(filteredCatalog, ranked, featuredSeed) { games, ranked, seed ->
+            val year = currentYear()
+            val withSource = ranked.filter { it.game.sources.isNotEmpty() }
+            val newest = games
+                .filter { it.boxArtUrl != null && it.sources.isNotEmpty() }
                 .filter { it.platform != Platform.SWITCH || TitledbSource.isNewArrivalQuality(it) }
                 .sortedByDescending { it.sortDate() }
-                .take(30)
-            val popularGames = popular.mapNotNull { byNorm[RomMatcher.normalizeTitle(it)] }.take(30)
-
-            val rnd = Random(nonce)
-            val half = FEATURED_COUNT / 2
-            val featured = (newest.shuffled(rnd).take(half) + popularGames.shuffled(rnd).take(FEATURED_COUNT - half))
-                .distinctBy { it.id }
-                .shuffled(rnd)
-            featured.take(FEATURED_COUNT).ifEmpty { withArt.shuffled(rnd).take(FEATURED_COUNT) }
+                .take(16)
+            val pools = listOf(
+                PopularRanking.popularNow(withSource, year, 12),
+                PopularRanking.trendingClassics(withSource, year, 12),
+                newest,
+            )
+            val picked = FeaturedPicker.pick(pools, seed.exclude, FEATURED_COUNT, Random(seed.nonce))
+            lastFeatured = picked.map { it.id }
+            picked
         }.flowOn(Dispatchers.Default)
 
     // The full catalog now carries the broad Switch library (so search/collections are complete), so
@@ -307,25 +350,14 @@ object GameCatalogRepository : GameRepository {
         games.filter { it.platform != Platform.SWITCH || TitledbSource.isNewArrivalQuality(it) }
             .newest(limit)
 
-    // Live popularity from Internet Archive download counts, intersected with our catalog and
-    // topped up with a daily-rotating sample so the rail is always full.
+    // Recent games people are looking up this month. Empty (the rail hides) until the first
+    // popularity refresh lands — better no rail than a made-up one.
     override fun observePopular(): Flow<List<Game>> =
-        combine(filteredCatalog, PopularityService.popularTitles) { games, popular ->
-            val byNorm = HashMap<String, Game>()
-            for (game in games) byNorm.putIfAbsent(RomMatcher.normalizeTitle(game.title), game)
+        ranked.map { PopularRanking.popularNow(it, currentYear(), RAIL_COUNT) }
 
-            val ranked = LinkedHashSet<Game>()
-            for (title in popular) byNorm[RomMatcher.normalizeTitle(title)]?.let { ranked.add(it) }
-
-            val result = ranked.toMutableList()
-            if (result.size < RAIL_COUNT) {
-                val fill = games
-                    .filter { it.boxArtUrl != null && it !in ranked }
-                    .diverseSample(RAIL_COUNT - result.size, daySeed() + 3)
-                result.addAll(fill)
-            }
-            result.take(RAIL_COUNT)
-        }.flowOn(Dispatchers.Default)
+    // Older games getting attention this month.
+    fun observeTrendingClassics(): Flow<List<Game>> =
+        ranked.map { PopularRanking.trendingClassics(it, currentYear(), RAIL_COUNT) }
 
     override fun observeDiscover(): Flow<List<Game>> =
         filteredCatalog.map { games ->
@@ -397,6 +429,7 @@ object GameCatalogRepository : GameRepository {
         _catalog.map { games -> games.find { it.id == id } ?: liveResults[id] }
 
     private const val FEATURED_COUNT = 8
+    private const val KEY_FEATURED_HISTORY = "history"
     private const val RAIL_COUNT = 18
     private const val MAX_LIVE_RESULTS = 60
 

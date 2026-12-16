@@ -25,9 +25,10 @@ class HomeViewModel : ViewModel() {
         repository.observeFeatured(),
         repository.observeNewArrivals(),
         repository.observePopular(),
+        repository.observeTrendingClassics(),
         repository.observeDiscover(),
-    ) { featured, newArrivals, popular, discover ->
-        Rails(featured, newArrivals, popular, discover)
+    ) { featured, newArrivals, popular, classics, discover ->
+        Rails(featured, newArrivals, popular, classics, discover)
     }
 
     private val browse = combine(
@@ -47,6 +48,7 @@ class HomeViewModel : ViewModel() {
             featured = rails.featured,
             newArrivals = rails.newArrivals,
             popular = rails.popular,
+            trendingClassics = rails.classics,
             discover = rails.discover,
             genres = genres,
             platforms = platforms,
@@ -74,6 +76,7 @@ class HomeViewModel : ViewModel() {
         val featured: List<Game>,
         val newArrivals: List<Game>,
         val popular: List<Game>,
+        val classics: List<Game>,
         val discover: List<Game>,
     )
 }
@@ -83,6 +86,8 @@ data class HomeUiState(
     val featured: List<Game> = emptyList(),
     val newArrivals: List<Game> = emptyList(),
     val popular: List<Game> = emptyList(),
+    // Older games getting attention this month.
+    val trendingClassics: List<Game> = emptyList(),
     val discover: List<Game> = emptyList(),
     val genres: List<String> = emptyList(),
     val platforms: List<Platform> = emptyList(),

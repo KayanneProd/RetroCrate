@@ -85,6 +85,12 @@ Each track is a set of small, separately shippable slices.
   that works, let Auto use Vimm's again.
 
 ### Track C — Discovery & delight
+- **C0 — Honest popularity.** *(Done in 2.2.0-beta.1.)* "Popular now" and Featured used Internet Archive's
+  all-time download counts, so decades-old uploads (Oregon Trail, Lode Runner, Cool World) showed up on repeat.
+  - Popularity is now Wikipedia page views over the last 30 days. Lookups are batched and cached weekly, and articles
+    that aren't about a single video game (films, characters, series) are dropped.
+  - Home now has **Popular now** (the last 3 years) and **Trending classics** (older games).
+  - Featured mixes both with the newest releases and skips games it showed recently.
 - **C1 — Wishlist "now available."** A check you trigger yourself that flags wishlisted games a source can now provide, Steam-style.
 - **C2 — Discovery Queue.** Steam's signature: step through games you haven't seen, weighted toward the platforms and genres
   you own. One button per game: wishlist, skip, or install.
