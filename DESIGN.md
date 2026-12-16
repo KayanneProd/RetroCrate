@@ -55,8 +55,9 @@ is "it's on your device, in the right folder, ready for your launcher."
   extraction from its art), so the whole screen picks up that game's colors.
 - **Motion has physics:** spring-based (`spring(dampingRatio = 0.8f, stiffness = Medium)`),
   200–350 ms, interruptible. Focus lifts a card (scale 1.06 + glow); press squishes it slightly (0.97).
-- **Haptics on commit only:** starting a download, finishing a download, adding to the wishlist.
-  Never on scroll or focus.
+- **Haptics on commit by default:** starting a download, finishing a download, adding to the
+  wishlist. Scroll ticks exist only as an opt-in setting (Settings → Interface → Scroll vibration),
+  off by default.
 - **Celebrate the payoff:** a finished download gets a moment (the button turns into a check,
   plus a soft haptic), not just a status change.
 

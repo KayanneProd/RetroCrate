@@ -3,7 +3,12 @@ package com.kayanne.retrocrate.core.ui
 import android.content.Context
 import android.media.AudioAttributes
 import android.media.SoundPool
+import android.os.Build
 import android.os.SystemClock
+import android.os.VibrationAttributes
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
 import com.kayanne.retrocrate.R
 import com.kayanne.retrocrate.data.persistence.SettingsStore
 import kotlin.random.Random
@@ -28,6 +33,7 @@ object UiSounds {
     private const val MOVE_MIN_GAP_MS = 45L // holding the stick shouldn't machine-gun
 
     private var pool: SoundPool? = null
+    private var vibrator: Vibrator? = null
     private val ids = HashMap<Sound, Int>()
     private var lastMoveAt = 0L
 
@@ -40,6 +46,12 @@ object UiSounds {
         val p = SoundPool.Builder().setMaxStreams(4).setAudioAttributes(attrs).build()
         Sound.entries.forEach { ids[it] = p.load(context.applicationContext, it.res, 1) }
         pool = p
+        vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            context.getSystemService(VibratorManager::class.java)?.defaultVibrator
+        } else {
+            @Suppress("DEPRECATION")
+            context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+        }
     }
 
     fun play(sound: Sound) {
@@ -51,11 +63,31 @@ object UiSounds {
         p.play(id, sound.volume, sound.volume, 1, 0, rate)
     }
 
-    /** D-pad / stick step. Throttled so a held direction doesn't machine-gun. */
+    /** D-pad / stick step: tick sound, plus vibration if opted in. Throttled for held directions. */
     fun onNavigate() {
         val now = SystemClock.uptimeMillis()
         if (now - lastMoveAt < MOVE_MIN_GAP_MS) return
         lastMoveAt = now
         play(Sound.Move)
+        tick()
+    }
+
+    /**
+     * The opt-in scroll vibration: the lightest predefined tick, on the touch usage so it follows
+     * the system's touch-vibration strength. [force] plays it regardless of the setting (preview).
+     */
+    fun tick(force: Boolean = false) {
+        if (!force && !SettingsStore.scrollHaptics.value) return
+        val v = vibrator?.takeIf { it.hasVibrator() } ?: return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val attrs = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                VibrationAttributes.createForUsage(VibrationAttributes.USAGE_TOUCH)
+            } else null
+            val effect = VibrationEffect.createPredefined(VibrationEffect.EFFECT_TICK)
+            if (attrs != null) v.vibrate(effect, attrs) else v.vibrate(effect)
+        } else {
+            @Suppress("DEPRECATION")
+            v.vibrate(8)
+        }
     }
 }

@@ -104,6 +104,7 @@ fun SettingsScreen(
             }
             item("interface") {
                 val uiSounds by viewModel.uiSounds.collectAsStateWithLifecycle()
+                val scrollHaptics by viewModel.scrollHaptics.collectAsStateWithLifecycle()
                 Spacer(Modifier.height(Spacing.l))
                 SectionLabel("Interface")
                 Spacer(Modifier.height(Spacing.s))
@@ -118,6 +119,12 @@ fun SettingsScreen(
                             subtitle = "Soft clicks when you move, select and go back with the controller. Touch stays silent.",
                             checked = uiSounds,
                             onCheckedChange = viewModel::onSetUiSounds,
+                        )
+                        FilterToggleRow(
+                            title = "Scroll vibration",
+                            subtitle = "A light tick in your hands each time you move with the D-pad or stick.",
+                            checked = scrollHaptics,
+                            onCheckedChange = viewModel::onSetScrollHaptics,
                         )
                     }
                 }
