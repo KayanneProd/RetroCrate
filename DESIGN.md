@@ -15,6 +15,22 @@ launcher (ES-DE, RetroArch, the device front end) already watches. The UI never 
 from here: no "Play", "Continue", "Jump back in", or playtime. The payoff of a finished download
 is "it's on your device, in the right folder, ready for your launcher."
 
+**Nothing hardcoded; everything dynamic and timeproof.** This applies to all code, not only the UI.
+- **Never special-case a specific game, title, publisher, franchise or release** in code: no lists of
+  "notable" names, no fixed title sets, no per-game exceptions. Lists like that are fragile, rot as
+  the catalog grows, and turn into junk code.
+- **Decide from data and signals that update themselves.** The catalog sources, their own metadata
+  fields (titledb's `languages`, `isDemo`, title IDs), Wikipedia's view counts and descriptions,
+  the files actually on the device.
+- **No fixed numbers that age.** Rank and take the top N instead of "more than 1,500 views". Measure
+  time relative to today ("the last 3 years"), never a fixed year.
+- **One source of truth.** When something outside the app (a CI job, a script) needs the same
+  configuration, generate it from the app's code and test that the copy is current. Never keep a
+  second copy by hand.
+- **What is fine to write down:** facts of a format or protocol (file extensions, an API's field
+  names and states, a site's URL layout) and security allowlists. Keep each in one place, next to
+  the code that uses it.
+
 ---
 
 ## 1. The four pillars

@@ -215,6 +215,10 @@ object OpenVgdbSource {
     // Mappings verified against the bundled OpenVGDB SYSTEMS table (systemShortName column).
     // Dreamcast, PS2, Wii U, 3DS and Vita are NOT in OpenVGDB — those get null here and are catalogued
     // from libretro instead (LibretroCatalogSource); they drop out of SUPPORTED_PLATFORMS.
+    // The OpenVGDB system names the catalog reads (also exported for the popularity job).
+    internal val SYSTEM_SHORT_NAMES: List<String>
+        get() = SUPPORTED_PLATFORMS.mapNotNull { systemShortNameFor(it) }
+
     private fun systemShortNameFor(platform: Platform): String? = when (platform) {
         Platform.NES -> "NES"
         Platform.SNES -> "SNES"

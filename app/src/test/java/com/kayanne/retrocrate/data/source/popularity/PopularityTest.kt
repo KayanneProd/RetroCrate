@@ -3,57 +3,23 @@ package com.kayanne.retrocrate.data.source.popularity
 import com.kayanne.retrocrate.domain.model.Game
 import com.kayanne.retrocrate.domain.model.Platform
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.random.Random
 
 class PopularityTest {
 
-    // A real MediaWiki response (pageviews + description), captured for these titles.
-    private val requested = listOf(
-        "Cool World", "Cool World (video game)", "Lode Runner", "Mario Kart 8 Deluxe", "Hollow Knight: Silksong",
-        "Super Mario Bros. Wonder", "The Legend of Zelda: Ocarina of Time", "Chrono Trigger", "Pokémon Legends: Z-A",
-        "Donkey Kong Country", "Superman", "Superman (video game)", "Superman 64",
-    )
-    private val sample = javaClass.getResource("/wiki/pageviews_sample.json")!!.readText()
-
     @Test
-    fun aFilmWithTheSameNameIsNotTheGame() {
-        val parsed = WikiPageviews.parse(sample, requested)
-        assertNull(parsed.stats["Cool World"]) // "1992 film by Ralph Bakshi"
-        assertTrue("Cool World" in parsed.notAGame) // so it's retried as "Cool World (video game)"
-        val game = parsed.stats.getValue("Cool World (video game)")!!
-        assertEquals("Cool World (SNES video game)", game.article)
-        assertTrue(game.views < 1_000)
-    }
-
-    @Test
-    fun followsRedirectsAndReadsViewsAndYear() {
-        val parsed = WikiPageviews.parse(sample, requested)
-        val mk = parsed.stats.getValue("Mario Kart 8 Deluxe")!!
-        assertEquals("Mario Kart 8", mk.article)
-        assertEquals(2014, mk.year)
-        assertEquals(23_853, parsed.stats.getValue("Chrono Trigger")!!.views)
-    }
-
-    @Test
-    fun superheroesAndListsAreNotGames() {
-        val parsed = WikiPageviews.parse(sample, requested)
-        assertNull(parsed.stats["Superman"]) // "DC Comics superhero"
-        assertNull(parsed.stats["Superman (video game)"]) // redirects to a list
-        assertTrue(parsed.stats["Superman 64"] != null)
-    }
-
-    @Test
-    fun descriptions() {
-        assertTrue(WikiPageviews.isSingleGame("2009 first-person shooter video game"))
-        assertTrue(WikiPageviews.isSingleGame("1996 video games"))
-        assertFalse(WikiPageviews.isSingleGame("Video game series"))
-        assertFalse(WikiPageviews.isSingleGame("1992 film by Ralph Bakshi"))
-        assertEquals(1994, WikiPageviews.yearIn("1994 video game"))
-        assertNull(WikiPageviews.yearIn("Action-adventure video game"))
+    fun theWeeklyFileIsKeyedTheWayTheCatalogLooksGamesUp() {
+        val stats = WikipediaPopularity.parse(
+            """{"generatedAt":"2026-12-14T05:23:00Z","days":30,"stats":{
+              "Pokémon Legends: Z-A":{"views":24468,"article":"Pokémon Legends: Z-A","year":2025},
+              "The Legend of Zelda: Ocarina of Time":{"views":272873,"article":"The Legend of Zelda: Ocarina of Time","year":1998},
+              "The Legend of Zelda - Ocarina of Time":{"views":10,"article":"x","year":null}}}""",
+        )
+        assertEquals(24_468, stats.getValue("pok mon legends z a").views)
+        // Two spellings of one game: the stronger entry wins.
+        assertEquals(272_873, stats.getValue("the legend of zelda ocarina of time").views)
     }
 
     private fun game(id: String, title: String, year: Int, platform: Platform = Platform.SNES) =
@@ -77,8 +43,10 @@ class PopularityTest {
         )
         val ranked = PopularRanking.rank(games, stats)
         assertEquals(listOf("silk", "za"), PopularRanking.popularNow(ranked, 2026, 10).map { it.id })
-        // Cool World's 259 views aren't "trending"; it drops out.
-        assertEquals(listOf("oot", "lode"), PopularRanking.trendingClassics(ranked, 2026, 10).map { it.id })
+        // Ranked by attention; no fixed view count decides — Cool World's 259 views put it last,
+        // so a rail of any normal length never reaches it.
+        assertEquals(listOf("oot", "lode", "cool"), PopularRanking.trendingClassics(ranked, 2026, 10).map { it.id })
+        assertEquals(listOf("oot", "lode"), PopularRanking.trendingClassics(ranked, 2026, 2).map { it.id })
     }
 
     @Test

@@ -1,0 +1,53 @@
+# Weekly: look up every catalog game on Wikipedia (30-day page views) and publish the result as
+# popularity.json on the `data` branch. The app downloads that one small file for "Popular now",
+# "Trending classics" and Featured, instead of making hundreds of requests on the device.
+name: Popularity
+
+on:
+  schedule:
+    - cron: "23 5 * * 1" # Mondays, 05:23 UTC
+  workflow_dispatch:
+  push:
+    paths:
+      - "tools/popularity/**"
+      - ".github/workflows/popularity.yml"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: popularity
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Test
+        run: python -I tools/popularity/test_build_popularity.py
+
+      - name: Look up popularity
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }} # reads libretro's public box-art lists
+        run: python -I tools/popularity/build_popularity.py --out out/popularity.json
+
+      - name: Publish to the data branch
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir publish && cp out/popularity.json publish/
+          cd publish
+          git init -q -b data
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add popularity.json
+          git commit -q -m "Popularity, $(date -u +%Y-%m-%d)"
+          # One commit, replaced each week: the branch holds only the latest file.
+          git push -q -f "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" data

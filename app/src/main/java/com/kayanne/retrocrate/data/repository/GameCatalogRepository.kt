@@ -181,12 +181,8 @@ object GameCatalogRepository : GameRepository {
     }
 
     private fun kickOffBackgroundRefresh() {
-        appContext?.let { context -> bgScope.launch { WikipediaPopularity.loadCache(context) } }
-        // Popularity after the Switch sync, so new Switch releases are part of the weekly lookup.
-        bgScope.launch {
-            refreshExternalReleases()
-            refreshPopularity()
-        }
+        appContext?.let { context -> bgScope.launch { WikipediaPopularity.refresh(context) } }
+        bgScope.launch { refreshExternalReleases() }
         bgScope.launch { refreshLibretroCatalogs() }
     }
 
@@ -256,21 +252,6 @@ object GameCatalogRepository : GameRepository {
         } finally {
             refreshingExternal = false
         }
-    }
-
-    // The titles worth asking Wikipedia about: English-region games with box art (others rarely have
-    // an English article under that name) and recognizable Switch releases (not shovelware).
-    private suspend fun refreshPopularity() {
-        val context = appContext ?: return
-        val titles = _catalog.value.asSequence()
-            .filter { it.boxArtUrl != null }
-            .filter { game ->
-                if (game.platform == Platform.SWITCH) TitledbSource.isNewArrivalQuality(game)
-                else isEnglishRegion(game.sources.firstOrNull()?.region)
-            }
-            .map { it.title }
-            .toList()
-        WikipediaPopularity.refresh(context, titles)
     }
 
     private suspend fun loadSwitchGames(): List<Game> {

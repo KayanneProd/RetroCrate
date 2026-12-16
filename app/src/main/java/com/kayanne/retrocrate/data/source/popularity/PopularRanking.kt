@@ -13,9 +13,6 @@ import com.kayanne.retrocrate.domain.model.Game
  */
 internal object PopularRanking {
 
-    // Below this a game isn't "popular" by any reading — just an article that exists.
-    const val MIN_VIEWS = 1_500
-
     // "Recent" = released this year or the two before it.
     const val RECENT_YEARS = 2
 
@@ -28,7 +25,7 @@ internal object PopularRanking {
             .asSequence()
             .filter { it.boxArtUrl != null }
             .mapNotNull { game -> stats[RomMatcher.normalizeTitle(game.title)]?.let { Ranked(game, it) } }
-            .filter { it.stat.views >= MIN_VIEWS }
+            .filter { it.stat.views > 0 }
             .groupBy { it.stat.article }
             .map { (_, copies) -> copies.bestCopy() }
             .sortedByDescending { it.stat.views }

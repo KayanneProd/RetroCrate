@@ -26,9 +26,9 @@ android {
         applicationId = "com.kayanne.retrocrate"
         minSdk = 24
         targetSdk = 36
-        versionCode = 14
+        versionCode = 15
         // The release workflow appends "-nightly.<run>+<sha>" to nightly builds.
-        versionName = "2.2.0-beta.1" + (System.getenv("RC_VERSION_SUFFIX") ?: "")
+        versionName = "2.2.0-beta.2" + (System.getenv("RC_VERSION_SUFFIX") ?: "")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -73,9 +73,9 @@ android {
     testOptions {
         // Robolectric needs merged resources (fonts, raw sounds) for the screenshot renders.
         unitTests.isIncludeAndroidResources = true
-        // Forward -Droborazzi.test.record=true (and RC_ART_DIR) from the Gradle command line.
+        // Forward -Droborazzi.test.record=true, -DupdateManifest (and RC_ART_DIR) from the Gradle command line.
         unitTests.all { test ->
-            System.getProperties().stringPropertyNames().filter { it.startsWith("roborazzi.") }
+            System.getProperties().stringPropertyNames().filter { it.startsWith("roborazzi.") || it == "updateManifest" }
                 .forEach { test.systemProperty(it, System.getProperty(it)) }
             System.getenv("RC_ART_DIR")?.let { test.environment("RC_ART_DIR", it) }
         }
