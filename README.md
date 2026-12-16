@@ -8,6 +8,7 @@ Private repo, single user, never distributed.
 
 - **[LLM-CONTEXT.md](LLM-CONTEXT.md)** — the canonical project context (mission, architecture, conventions, decisions, open questions). Read first.
 - **[CLAUDE.md](CLAUDE.md)** — thin auto-load surface with the hard rules.
+- **[DESIGN.md](DESIGN.md)** — the standing design principles (HIG mindset, accessibility, usability, delight). Every UI change must meet it. Mockups live in [`design/mockups/`](design/mockups/).
 
 ## Build & run
 

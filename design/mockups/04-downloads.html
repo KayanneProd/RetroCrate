@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>RetroCrate — Downloads</title>
+<link rel="stylesheet" href="crate.css"><script src="games.js"></script>
+<style>
+  .back { position: absolute; top: 14px; left: 24px; z-index: 5; display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 13.5px; color: var(--text2); }
+  .page { position: absolute; left: 40px; right: 40px; top: 50px; }
+  h1 { font-size: 30px; margin-bottom: 14px; }
+  .now { display: flex; gap: 20px; padding: 18px; border-radius: var(--r-sheet); background: rgba(26,31,40,.78); box-shadow: 0 0 0 1px rgba(255,255,255,.05);
+    backdrop-filter: blur(12px); }
+  .now .box { width: 76px; height: 106px; border-radius: 8px; overflow: hidden; flex: none; }
+  .now .box img { width: 100%; height: 100%; object-fit: cover; }
+  .now .body { flex: 1; display: flex; flex-direction: column; justify-content: center; }
+  .now h2 { font-size: 22px; line-height: 1.1; margin: 4px 0 12px; }
+  .stats { display: flex; justify-content: space-between; margin-top: 9px; font-size: 13px; color: var(--text2); font-weight: 500; }
+  .stats b { color: var(--text); font-weight: 700; }
+  .now .side { display: flex; flex-direction: column; gap: 10px; justify-content: center; }
+  .progress.big { height: 10px; }
+  .list { margin-top: 18px; display: grid; grid-template-columns: 1fr 1fr; gap: 0 32px; }
+  .list .label { margin: 4px 0 6px; grid-column: span 1; }
+  .row { display: flex; align-items: center; gap: 14px; height: 60px; border-bottom: 1px solid var(--outline); }
+  .row:last-child { border: 0; }
+  .row .thumb { width: 64px; height: 44px; border-radius: 6px; overflow: hidden; flex: none; background: var(--surface); }
+  .row .thumb img { width: 100%; height: 100%; object-fit: cover; }
+  .row .t { flex: 1; font-weight: 600; font-size: 14.5px; line-height: 1.25; }
+  .row .t small { display: block; color: var(--text2); font-weight: 500; font-size: 12.5px; }
+  .ok { color: var(--go-a); display: flex; align-items: center; gap: 5px; font-weight: 700; font-size: 12.5px; }
+  .ok svg { width: 16px; height: 16px; }
+  .fail { color: var(--danger); font-weight: 700; font-size: 12.5px; }
+  .pillbtn { height: 32px; padding: 0 14px; border-radius: 99px; background: var(--high); font-weight: 700; font-size: 13px; display: flex; align-items: center; }
+</style></head>
+<body style="--ambient:120,90,80">
+<div class="ambient soft"><img id="bg" alt=""></div>
+<div class="back"><span class="btn-glyph">B</span>Home</div>
+<div class="screen page">
+  <h1 class="display">Downloads</h1>
+  <section class="now">
+    <div class="box"><img id="nowbox" alt="Shadow of the Colossus box art"></div>
+    <div class="body">
+      <span class="label" style="color:var(--go-a)">Downloading · Debrid</span>
+      <h2 class="display">Shadow of the Colossus</h2>
+      <div class="progress big" role="progressbar" aria-valuenow="62" style="--p:62"><i></i></div>
+      <div class="stats"><span><b>1.3 GB</b> of 2.1 GB · 9.4 MB/s</span><span>About 2 minutes left</span></div>
+    </div>
+    <div class="side"><button class="btn" id="stop"></button></div>
+  </section>
+
+  <div class="list">
+    <div>
+      <div class="label">Up next</div>
+      <div class="row" id="q1"></div>
+      <div class="row" id="q2"></div>
+    </div>
+    <div>
+      <div class="label">Finished</div>
+      <div class="row" id="d1"></div>
+      <div class="row" id="d2"></div>
+    </div>
+  </div>
+</div>
+<script>
+  const row = (k, sub, right) => `<div class="thumb"><img src="${art(k)}" alt=""></div><div class="t">${G[k].t}<small>${sub}</small></div>${right}`;
+  document.getElementById("bg").src = art("sotc");
+  document.getElementById("nowbox").src = art("sotc");
+  document.getElementById("stop").innerHTML = ICON.stop + "Stop";
+  document.getElementById("q1").innerHTML = row("earthbound", "Super Nintendo · 4 MB · Vimm's Lair", `<span class="pillbtn">#1</span>`);
+  document.getElementById("q2").innerHTML = row("oot", "Nintendo 64 · 32 MB · Vimm's Lair", `<span class="pillbtn">#2</span>`);
+  document.getElementById("d1").innerHTML = row("sotn", "PlayStation · 540 MB · extracted", `<span class="ok">${ICON.check}Ready</span>`);
+  document.getElementById("d2").innerHTML = row("goldeneye", "Couldn't reach Vimm's Lair", `<span class="pillbtn" style="color:var(--text)">Retry</span>`);
+  document.body.insertAdjacentHTML("beforeend", hints([["A", "Open"], ["X", "Stop"], ["B", "Back"]]));
+</script>
+</body></html>

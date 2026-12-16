@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>RetroCrate — Game</title>
+<link rel="stylesheet" href="crate.css"><script src="games.js"></script>
+<style>
+  .ambient img { width: 620px; height: 560px; right: -150px; }
+  .back { position: absolute; top: 14px; left: 24px; z-index: 5; display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 13.5px; color: var(--text2); }
+  .back .btn-glyph { width: 20px; height: 20px; }
+  .head { position: absolute; left: 40px; top: 56px; display: flex; gap: 24px; align-items: flex-end; }
+  .box { width: 196px; height: 137px; border-radius: 10px; overflow: hidden; box-shadow: 0 18px 40px -10px rgba(0,0,0,.8), 0 0 0 1px rgba(255,255,255,.08); flex: none; }
+  .box img { width: 100%; height: 100%; object-fit: cover; }
+  .head h1 { font-size: 40px; line-height: 1; margin: 6px 0 10px; }
+  .cta { position: absolute; left: 40px; top: 222px; display: flex; gap: 12px; align-items: center; }
+  .btn.go.big { height: 52px; padding: 0 26px; font-size: 17px; }
+  .source { margin-left: 8px; font-size: 12.5px; color: var(--text2); line-height: 1.35; }
+  .source b { color: var(--text); font-weight: 700; display: flex; align-items: center; gap: 5px; }
+  .source svg { width: 14px; height: 14px; color: var(--gold); }
+  .segs { position: absolute; left: 40px; top: 300px; display: flex; gap: 22px; font-weight: 700; font-size: 14px; color: var(--text3); }
+  .segs .on { color: var(--text); position: relative; }
+  .segs .on::after { content: ""; position: absolute; left: 0; right: 0; bottom: -7px; height: 3px; border-radius: 3px; background: var(--focus); }
+  .about { position: absolute; left: 40px; top: 334px; width: 400px; color: var(--text2); font-size: 14px; }
+  .facts { display: grid; grid-template-columns: auto 1fr; gap: 4px 16px; margin-top: 12px; font-size: 13px; }
+  .facts dt { color: var(--text3); font-weight: 600; } .facts dd { color: var(--text); font-weight: 500; }
+  .shots { position: absolute; left: 470px; top: 330px; display: flex; gap: 12px; }
+  .shot { width: 196px; height: 147px; border-radius: 10px; overflow: hidden; background: #000; box-shadow: 0 0 0 1px rgba(255,255,255,.06); }
+  .shot img { width: 100%; height: 100%; object-fit: cover; image-rendering: pixelated; }
+  .shot.more { width: 60px; display: grid; place-items: center; background: var(--surface); color: var(--text2); font-weight: 700; font-size: 13px; }
+</style></head>
+<body style="--ambient:200,60,60">
+<div class="ambient"><img id="bg" alt=""></div>
+<div class="back"><span class="btn-glyph">B</span>Home</div>
+<div class="screen">
+  <section class="head">
+    <div class="box"><img id="box" alt="Super Metroid box art"></div>
+    <div>
+      <div class="meta"><span class="chip"><span class="dot" style="--c:var(--snes)"></span>Super Nintendo</span></div>
+      <h1 class="display">Super Metroid</h1>
+      <div class="meta"><span>1994</span><span class="sep"></span><span>Action</span><span class="sep"></span><span>Nintendo R&amp;D1</span><span class="sep"></span><span>1 player</span></div>
+    </div>
+  </section>
+
+  <section class="cta">
+    <button class="btn go big focused" id="install"></button>
+    <button class="btn icon" id="wish" aria-label="Add to wishlist"></button>
+    <div class="source"><b id="verified"></b>from Vimm's Lair · <u style="text-decoration-color:var(--text3)">3 other sources</u></div>
+  </section>
+
+  <nav class="segs" role="tablist"><span class="on">About</span><span>Sources</span><span>Also on</span></nav>
+
+  <section class="about">
+    <p>Samus returns to planet Zebes to recover the last Metroid. Open-ended, atmospheric, and the blueprint for a whole genre.</p>
+    <dl class="facts">
+      <dt>File</dt><dd>Super Metroid (Japan, USA).sfc · 3.0 MB</dd>
+      <dt>Region</dt><dd>USA / Japan</dd>
+      <dt>Saves to</dt><dd>/ROMs/snes</dd>
+    </dl>
+  </section>
+  <section class="shots" id="shots"></section>
+</div>
+<script>
+  document.getElementById("bg").src = title("smetroid");
+  document.getElementById("box").src = art("smetroid");
+  document.getElementById("install").innerHTML = ICON.down + "Install";
+  document.getElementById("wish").innerHTML = ICON.heart;
+  document.getElementById("verified").innerHTML = ICON.shield + "Verified dump";
+  document.getElementById("shots").innerHTML =
+    `<div class="shot"><img src="${snap("smetroid")}" alt="Screenshot 1"></div>
+     <div class="shot"><img src="${title("smetroid")}" alt="Screenshot 2"></div>
+     <div class="shot more">+4</div>`;
+  document.body.insertAdjacentHTML("beforeend", hints([["A", "Install"], ["X", "Wishlist"], ["R1", "Next tab"], ["B", "Back"]]));
+</script>
+</body></html>
