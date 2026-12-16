@@ -238,6 +238,7 @@ fun GameDetailScreen(
         onBack = viewModel::onBackToSources,
         onBackFromFiles = viewModel::onBackFromNxbrewFiles,
         onDismiss = viewModel::onDismissPicker,
+        gameTitle = loadedGame?.title,
     )
 
     (picker as? DownloadPicker.Unlock)?.let { unlock ->

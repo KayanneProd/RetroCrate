@@ -1,47 +1,80 @@
 package com.kayanne.retrocrate.feature.detail
 
+import android.view.KeyEvent as AndroidKeyEvent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
-import androidx.compose.material.icons.outlined.Bolt
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.nativeKeyCode
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.paneTitle
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.kayanne.retrocrate.core.designsystem.Spacing
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import com.kayanne.retrocrate.core.designsystem.CrateColors
+import com.kayanne.retrocrate.core.designsystem.reduceMotion
+import com.kayanne.retrocrate.core.ui.ControllerHints
+import com.kayanne.retrocrate.core.ui.CrateButton
+import com.kayanne.retrocrate.core.ui.Hint
+import com.kayanne.retrocrate.core.ui.UiSounds
+import com.kayanne.retrocrate.core.ui.crateFocus
 import com.kayanne.retrocrate.data.source.DownloadCandidate
 import com.kayanne.retrocrate.data.source.ddl.NxbrewFile
 import com.kayanne.retrocrate.data.source.ddl.NxbrewGame
 
-// "Choose where to download from." Two steps: pick a source (or Auto), then pick one of that source's
-// candidate files — with metadata — or back out and try another. Solves "the first auto-match was the
-// wrong game / a junk file": the user sees the options and decides.
-@OptIn(ExperimentalMaterial3Api::class)
+/**
+ * "Where should this come from?" A panel that slides in from the right over the game page (Big
+ * Picture-style), so the game stays in view. Steps: Auto or a source → that source's files (→ for
+ * NXBrew, which game → which file). B always goes back one step, and closes from the first.
+ */
 @Composable
 fun DownloadSourceSheet(
     state: DownloadPicker,
@@ -53,32 +86,113 @@ fun DownloadSourceSheet(
     onBack: () -> Unit,
     onBackFromFiles: () -> Unit,
     onDismiss: () -> Unit,
+    gameTitle: String? = null,
 ) {
-    // Hidden shows nothing; Unlock is rendered separately as a full-screen WebView dialog.
+    // Hidden shows nothing; Unlock is its own full-screen WebView dialog.
     if (state is DownloadPicker.Hidden || state is DownloadPicker.Unlock) return
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+    val stepBack: () -> Unit = when (state) {
+        is DownloadPicker.Candidates, is DownloadPicker.Empty, is DownloadPicker.NxbrewGames -> onBack
+        is DownloadPicker.NxbrewFiles -> onBackFromFiles
+        else -> onDismiss
+    }
+    Dialog(
+        onDismissRequest = stepBack,
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .navigationBarsPadding()
-                .padding(horizontal = Spacing.l)
-                .padding(bottom = Spacing.l),
+        val reduce = reduceMotion()
+        val shown = remember { MutableTransitionState(false).apply { targetState = true } }
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = 0.55f))
+                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onDismiss)
+                // The dialog is its own window, so the app-level sound hook can't hear it: echo it here.
+                .onPreviewKeyEvent { e ->
+                    if (e.type == KeyEventType.KeyDown) {
+                        when (e.key.nativeKeyCode) {
+                            AndroidKeyEvent.KEYCODE_DPAD_UP, AndroidKeyEvent.KEYCODE_DPAD_DOWN,
+                            AndroidKeyEvent.KEYCODE_DPAD_LEFT, AndroidKeyEvent.KEYCODE_DPAD_RIGHT -> UiSounds.onNavigate()
+                            AndroidKeyEvent.KEYCODE_BUTTON_A, AndroidKeyEvent.KEYCODE_DPAD_CENTER, AndroidKeyEvent.KEYCODE_ENTER ->
+                                UiSounds.play(UiSounds.Sound.Select)
+                            AndroidKeyEvent.KEYCODE_BUTTON_B, AndroidKeyEvent.KEYCODE_BACK -> UiSounds.play(UiSounds.Sound.Back)
+                        }
+                    }
+                    false
+                },
         ) {
-            when (state) {
-                is DownloadPicker.Hidden, is DownloadPicker.Unlock -> Unit
-                is DownloadPicker.Sources -> SourcesStep(state.sources, state.hint, onAuto, onSourceSelected)
-                is DownloadPicker.Loading -> LoadingStep(state.source)
-                is DownloadPicker.Candidates -> CandidatesStep(state.source, state.items, onCandidateSelected, onBack)
-                is DownloadPicker.NxbrewGames -> NxbrewGamesStep(state.games, onNxbrewGameSelected, onBack)
-                is DownloadPicker.NxbrewFiles -> NxbrewFilesStep(state.game, state.files, onNxbrewFileSelected, onBackFromFiles)
-                is DownloadPicker.Empty -> EmptyStep(state.source, onBack)
+            AnimatedVisibility(
+                visibleState = shown,
+                enter = if (reduce) fadeIn() else slideInHorizontally { it / 3 } + fadeIn(),
+                modifier = Modifier.align(Alignment.CenterEnd),
+            ) {
+                SourcePanel(
+                    state = state,
+                    gameTitle = gameTitle,
+                    onAuto = onAuto,
+                    onSourceSelected = onSourceSelected,
+                    onCandidateSelected = onCandidateSelected,
+                    onNxbrewGameSelected = onNxbrewGameSelected,
+                    onNxbrewFileSelected = onNxbrewFileSelected,
+                    onStepBack = stepBack,
+                )
             }
         }
+    }
+}
+
+/** The panel itself. Internal so the render test can draw it without a Dialog window. */
+@Composable
+internal fun SourcePanel(
+    state: DownloadPicker,
+    gameTitle: String?,
+    onAuto: () -> Unit,
+    onSourceSelected: (String) -> Unit,
+    onCandidateSelected: (DownloadCandidate) -> Unit,
+    onNxbrewGameSelected: (NxbrewGame) -> Unit,
+    onNxbrewFileSelected: (NxbrewFile) -> Unit,
+    onStepBack: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val first = remember { FocusRequester() }
+    // Each step lands focus on its first choice, so A always does the obvious thing.
+    LaunchedEffect(state::class, (state as? DownloadPicker.NxbrewFiles)?.game) { runCatching { first.requestFocus() } }
+    val isFirstStep = state is DownloadPicker.Sources || state is DownloadPicker.Loading
+
+    Column(
+        modifier
+            .width(480.dp)
+            .fillMaxHeight()
+            .background(CrateColors.Surface)
+            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {} // eat scrim taps
+            .windowInsetsPadding(WindowInsets.safeDrawing)
+            .padding(start = 28.dp, end = 28.dp, top = 24.dp)
+            .semantics { paneTitle = "Choose a download source" },
+    ) {
+        if (gameTitle != null) {
+            Text(
+                "INSTALL",
+                style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.4.sp),
+                color = CrateColors.GoLight,
+            )
+            Text(gameTitle, style = MaterialTheme.typography.titleMedium, color = CrateColors.TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Spacer(Modifier.height(16.dp))
+        }
+        Column(Modifier.weight(1f)) {
+            when (state) {
+                is DownloadPicker.Hidden, is DownloadPicker.Unlock -> Unit
+                is DownloadPicker.Sources -> SourcesStep(state.sources, state.hint, onAuto, onSourceSelected, first)
+                is DownloadPicker.Loading -> LoadingStep(state.source, first, onStepBack)
+                is DownloadPicker.Candidates -> CandidatesStep(state.source, state.items, onCandidateSelected, onStepBack, first)
+                is DownloadPicker.NxbrewGames -> NxbrewGamesStep(state.games, onNxbrewGameSelected, onStepBack, first)
+                is DownloadPicker.NxbrewFiles -> NxbrewFilesStep(state.game, state.files, onNxbrewFileSelected, onStepBack, first)
+                is DownloadPicker.Empty -> EmptyStep(state.source, onStepBack, first)
+            }
+        }
+        ControllerHints(
+            hints = listOf(Hint("A", "Select"), Hint("B", if (isFirstStep) "Close" else "Back")),
+            modifier = Modifier.align(Alignment.End),
+            fade = false,
+        )
     }
 }
 
@@ -88,73 +202,117 @@ private fun SourcesStep(
     hint: String?,
     onAuto: () -> Unit,
     onSourceSelected: (String) -> Unit,
+    first: FocusRequester,
 ) {
-    SheetTitle("Download from")
-    AutoRow(onAuto)
-    Spacer(Modifier.height(Spacing.s))
-    Text(
-        text = "Or choose a source",
-        style = MaterialTheme.typography.labelMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(vertical = Spacing.xs),
-    )
-    sources.forEach { source ->
-        SheetRow(onClick = { onSourceSelected(source) }) {
-            Text(
-                text = source,
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.weight(1f),
-            )
-            Icon(
-                imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+    StepTitle("Where from?")
+    Spacer(Modifier.height(14.dp))
+    AutoRow(onAuto, Modifier.focusRequester(first))
+    Spacer(Modifier.height(22.dp))
+    Label("Or pick a source")
+    Spacer(Modifier.height(8.dp))
+    LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        sources.forEachIndexed { i, source ->
+            item(key = source) {
+                ChoiceRow(onClick = { onSourceSelected(source) }, a11y = "$source, see its files") {
+                    Text("${i + 1}", style = MaterialTheme.typography.labelLarge, color = CrateColors.TextSecondary, modifier = Modifier.width(20.dp))
+                    Text(source, style = MaterialTheme.typography.titleSmall, color = CrateColors.Text, modifier = Modifier.weight(1f))
+                    Chevron()
+                }
+            }
+        }
+        if (hint != null) {
+            item(key = "hint") {
+                Text(hint, style = MaterialTheme.typography.bodySmall, color = CrateColors.TextSecondary, modifier = Modifier.padding(top = 8.dp))
+            }
         }
     }
-    if (hint != null) {
-        Spacer(Modifier.height(Spacing.s))
-        Text(
-            text = hint,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+}
+
+/** Auto is the commit action, so it wears the green. */
+@Composable
+private fun AutoRow(onAuto: () -> Unit, modifier: Modifier = Modifier) {
+    val interaction = remember { MutableInteractionSource() }
+    val shape = RoundedCornerShape(14.dp)
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .crateFocus(shape = shape, glow = CrateColors.GoLight, interactionSource = interaction, scaleOnFocus = 1.02f)
+            .heightIn(min = 72.dp)
+            .clip(shape)
+            .background(CrateColors.Go)
+            .clickable(interactionSource = interaction, indication = null, role = Role.Button) {
+                UiSounds.play(UiSounds.Sound.Install)
+                onAuto()
+            }
+            .semantics(mergeDescendants = true) { contentDescription = "Best match. Tries each source in order and downloads the best file." }
+            .padding(horizontal = 20.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Icon(Icons.Rounded.Bolt, null, tint = CrateColors.OnGo, modifier = Modifier.size(26.dp))
+        Column {
+            Text("Best match", style = MaterialTheme.typography.titleMedium, color = CrateColors.OnGo)
+            Text("Tries each source in order and takes the best file", style = MaterialTheme.typography.bodySmall, color = CrateColors.OnGo)
+        }
     }
 }
 
 @Composable
-private fun NxbrewGamesStep(
-    games: List<NxbrewGame>,
-    onGameSelected: (NxbrewGame) -> Unit,
-    onBack: () -> Unit,
+private fun LoadingStep(source: String, first: FocusRequester, onStepBack: () -> Unit) {
+    StepTitle("Searching $source…")
+    Spacer(Modifier.height(24.dp))
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        CircularProgressIndicator(color = CrateColors.Focus, strokeWidth = 2.5.dp, modifier = Modifier.size(24.dp))
+        Text("Looking for files that match this game.", style = MaterialTheme.typography.bodyMedium, color = CrateColors.TextSecondary)
+    }
+    Spacer(Modifier.height(24.dp))
+    CrateButton(text = "Cancel", onClick = onStepBack, modifier = Modifier.focusRequester(first))
+}
+
+@Composable
+private fun CandidatesStep(
+    source: String,
+    items: List<DownloadCandidate>,
+    onCandidateSelected: (DownloadCandidate) -> Unit,
+    onStepBack: () -> Unit,
+    first: FocusRequester,
 ) {
-    BackHeader("Pick the right game", onBack)
-    Text(
-        text = "NXBrew listed more than one match. Choose the game you want.",
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(bottom = Spacing.xs),
-    )
-    LazyColumn(
-        modifier = Modifier.heightIn(max = 380.dp),
-        verticalArrangement = Arrangement.spacedBy(Spacing.xs),
-    ) {
-        items(games, key = { it.pageUrl }) { game ->
-            SheetRow(onClick = { onGameSelected(game) }) {
-                Text(
-                    text = game.title,
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
-                Icon(
-                    imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+    BackHeader(source, "${items.size} file${if (items.size == 1) "" else "s"} — pick one", onStepBack)
+    LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 6.dp)) {
+        items.forEachIndexed { i, candidate ->
+            item(key = candidate.id) {
+                val meta = listOfNotNull(candidate.region, candidate.sizeBytes?.let(::formatBytes), candidate.extra).joinToString(" · ")
+                ChoiceRow(
+                    onClick = { onCandidateSelected(candidate) },
+                    a11y = "${candidate.label}. $meta",
+                    modifier = if (i == 0) Modifier.focusRequester(first) else Modifier,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(candidate.label, style = MaterialTheme.typography.titleSmall, color = CrateColors.Text, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        if (meta.isNotBlank()) {
+                            Text(meta, style = MaterialTheme.typography.bodySmall, color = CrateColors.TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun NxbrewGamesStep(games: List<NxbrewGame>, onGameSelected: (NxbrewGame) -> Unit, onStepBack: () -> Unit, first: FocusRequester) {
+    BackHeader("Which game?", "NXBrew listed more than one match.", onStepBack)
+    LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 6.dp)) {
+        games.forEachIndexed { i, game ->
+            item(key = game.pageUrl) {
+                ChoiceRow(
+                    onClick = { onGameSelected(game) },
+                    a11y = game.title,
+                    modifier = if (i == 0) Modifier.focusRequester(first) else Modifier,
+                ) {
+                    Text(game.title, style = MaterialTheme.typography.titleSmall, color = CrateColors.Text, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                    Chevron()
+                }
             }
         }
     }
@@ -165,52 +323,30 @@ private fun NxbrewFilesStep(
     game: NxbrewGame,
     files: List<NxbrewFile>,
     onFileSelected: (NxbrewFile) -> Unit,
-    onBack: () -> Unit,
+    onStepBack: () -> Unit,
+    first: FocusRequester,
 ) {
-    BackHeader(game.title, onBack)
-    Text(
-        text = "Pick base game, an update, or DLC. Each opens one ad page, then unlocks via debrid.",
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(bottom = Spacing.xs),
-    )
-    // Only worth showing the region per row when the page actually offers more than one.
+    BackHeader(game.title, "Base game, an update, or DLC. Each opens one ad page, then unlocks through debrid.", onStepBack)
+    // Only worth showing the region per group when the page actually offers more than one.
     val showRegion = files.map { it.region }.distinct().size > 1
-    LazyColumn(
-        modifier = Modifier.heightIn(max = 380.dp),
-        verticalArrangement = Arrangement.spacedBy(Spacing.xs),
-    ) {
-        // One header per variant (each update version / DLC pack is its own group) with its host rows.
-        // Files arrive pre-sorted (Base → Updates → DLC, hosts within), so a running header renders each
-        // variant once and keeps three different update versions visible as separate choices.
+    LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 6.dp)) {
+        // Files arrive pre-sorted (Base → Updates → DLC, hosts within): a running header per variant.
         var lastKey: Pair<String?, String>? = null
-        files.forEach { file ->
+        files.forEachIndexed { i, file ->
             val key = file.region to file.variantLabel
             if (key != lastKey) {
                 lastKey = key
                 val header = if (showRegion && file.region != null) "${file.region} · ${file.variantLabel}" else file.variantLabel
-                item(key = "hdr-${file.region}-${file.variantLabel}") {
-                    Text(
-                        text = header,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.padding(top = Spacing.xs, bottom = Spacing.xs),
-                    )
-                }
+                item(key = "hdr-${file.region}-${file.variantLabel}") { Label(header, Modifier.padding(top = 10.dp, bottom = 2.dp)) }
             }
             item(key = "${file.region}-${file.variantLabel}-${file.host}") {
-                SheetRow(onClick = { onFileSelected(file) }) {
-                    Text(
-                        text = file.host,
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                ChoiceRow(
+                    onClick = { onFileSelected(file) },
+                    a11y = "${file.variantLabel} from ${file.host}",
+                    modifier = if (i == 0) Modifier.focusRequester(first) else Modifier,
+                ) {
+                    Text(file.host, style = MaterialTheme.typography.titleSmall, color = CrateColors.Text, modifier = Modifier.weight(1f))
+                    Chevron()
                 }
             }
         }
@@ -218,187 +354,82 @@ private fun NxbrewFilesStep(
 }
 
 @Composable
-private fun AutoRow(onAuto: () -> Unit) {
-    Surface(
-        onClick = onAuto,
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 56.dp),
-        color = MaterialTheme.colorScheme.secondary,
-        shape = RoundedCornerShape(10.dp),
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = Spacing.m, vertical = Spacing.s),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(
-                imageVector = Icons.Outlined.Bolt,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSecondary,
-            )
-            Spacer(Modifier.width(Spacing.s))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "Auto (best match)",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSecondary,
-                )
-                Text(
-                    text = "Try every source and pick the best file",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSecondary.copy(alpha = 0.8f),
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun LoadingStep(source: String) {
-    SheetTitle(source)
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 120.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            CircularProgressIndicator(
-                modifier = Modifier.height(22.dp).width(22.dp),
-                color = MaterialTheme.colorScheme.primary,
-                strokeWidth = 2.dp,
-            )
-            Spacer(Modifier.width(Spacing.m))
-            Text(
-                text = "Searching $source…",
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-    }
-}
-
-@Composable
-private fun CandidatesStep(
-    source: String,
-    items: List<DownloadCandidate>,
-    onCandidateSelected: (DownloadCandidate) -> Unit,
-    onBack: () -> Unit,
-) {
-    BackHeader(source, onBack)
-    LazyColumn(
-        modifier = Modifier.heightIn(max = 380.dp),
-        verticalArrangement = Arrangement.spacedBy(Spacing.xs),
-    ) {
-        items(items, key = { it.id }) { candidate ->
-            SheetRow(onClick = { onCandidateSelected(candidate) }) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = candidate.label,
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    val meta = listOfNotNull(
-                        candidate.region,
-                        candidate.sizeBytes?.let { formatSize(it) },
-                        candidate.extra,
-                    ).joinToString(" • ")
-                    if (meta.isNotBlank()) {
-                        Text(
-                            text = meta,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun EmptyStep(source: String, onBack: () -> Unit) {
-    BackHeader(source, onBack)
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 120.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = "No results from $source.\nGo back and try another source.",
-            style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-    }
-}
-
-@Composable
-private fun BackHeader(source: String, onBack: () -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 56.dp)
-            .clickable(onClick = onBack),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(
-            imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
-            contentDescription = "Back to sources",
-            tint = MaterialTheme.colorScheme.primary,
-        )
-        Spacer(Modifier.width(Spacing.s))
-        Text(
-            text = source,
-            style = MaterialTheme.typography.titleLarge,
-            fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.onSurface,
-        )
-    }
-}
-
-@Composable
-private fun SheetTitle(text: String) {
+private fun EmptyStep(source: String, onStepBack: () -> Unit, first: FocusRequester) {
+    StepTitle("Nothing on $source")
+    Spacer(Modifier.height(10.dp))
     Text(
-        text = text,
-        style = MaterialTheme.typography.titleLarge,
-        fontWeight = FontWeight.SemiBold,
-        color = MaterialTheme.colorScheme.onSurface,
-        modifier = Modifier.padding(bottom = Spacing.s),
+        "$source doesn't have a file for this game. Another source might.",
+        style = MaterialTheme.typography.bodyMedium,
+        color = CrateColors.TextSecondary,
+    )
+    Spacer(Modifier.height(20.dp))
+    CrateButton(text = "Try another source", icon = Icons.AutoMirrored.Rounded.ArrowBack, onClick = onStepBack, modifier = Modifier.focusRequester(first))
+}
+
+@Composable
+private fun BackHeader(title: String, subtitle: String?, onStepBack: () -> Unit) = Column {
+    val interaction = remember { MutableInteractionSource() }
+    Row(
+        Modifier
+            .crateFocus(shape = RoundedCornerShape(10.dp), interactionSource = interaction, scaleOnFocus = 1.02f)
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onStepBack)
+            .semantics(mergeDescendants = true) { contentDescription = "Back. $title" }
+            .padding(vertical = 4.dp, horizontal = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Icon(Icons.AutoMirrored.Rounded.ArrowBack, null, tint = CrateColors.TextSecondary, modifier = Modifier.size(22.dp))
+        StepTitle(title)
+    }
+    if (subtitle != null) {
+        Text(subtitle, style = MaterialTheme.typography.bodySmall, color = CrateColors.TextSecondary, modifier = Modifier.padding(top = 4.dp, bottom = 8.dp))
+    }
+}
+
+@Composable
+private fun StepTitle(text: String) {
+    Text(
+        text,
+        style = MaterialTheme.typography.headlineSmall,
+        color = CrateColors.Text,
+        maxLines = 2,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.semantics { heading() },
     )
 }
 
 @Composable
-private fun SheetRow(onClick: () -> Unit, content: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit) {
-    Surface(
-        onClick = onClick,
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 56.dp),
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        shape = RoundedCornerShape(10.dp),
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = Spacing.m, vertical = Spacing.s),
-            verticalAlignment = Alignment.CenterVertically,
-            content = content,
-        )
-    }
+private fun Label(text: String, modifier: Modifier = Modifier) {
+    Text(
+        text.uppercase(),
+        style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.2.sp),
+        color = CrateColors.TextSecondary,
+        modifier = modifier.semantics { heading() },
+    )
 }
 
-private fun formatSize(bytes: Long): String {
-    val kb = 1024.0
-    val mb = kb * 1024
-    val gb = mb * 1024
-    return when {
-        bytes >= gb -> String.format("%.1f GB", bytes / gb)
-        bytes >= mb -> String.format("%.0f MB", bytes / mb)
-        bytes >= kb -> String.format("%.0f KB", bytes / kb)
-        else -> "$bytes B"
-    }
+@Composable
+private fun ChoiceRow(onClick: () -> Unit, a11y: String, modifier: Modifier = Modifier, content: @Composable RowScope.() -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
+    val shape = RoundedCornerShape(12.dp)
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .crateFocus(shape = shape, interactionSource = interaction, scaleOnFocus = 1.02f)
+            .heightIn(min = 60.dp)
+            .clip(shape)
+            .background(CrateColors.SurfaceRaised)
+            .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onClick)
+            .semantics(mergeDescendants = true) { contentDescription = a11y }
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        content = content,
+    )
+}
+
+@Composable
+private fun Chevron() {
+    Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = CrateColors.TextSecondary)
 }

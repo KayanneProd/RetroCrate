@@ -31,12 +31,13 @@ data class Hint(val button: String, val action: String)
  * shown, not memorized). Hidden from TalkBack — the actions are reachable as normal buttons.
  */
 @Composable
-fun ControllerHints(hints: List<Hint>, modifier: Modifier = Modifier) {
+fun ControllerHints(hints: List<Hint>, modifier: Modifier = Modifier, fade: Boolean = true) {
     Row(
         modifier = modifier
             .fillMaxWidth()
             .height(40.dp)
-            .background(Brush.verticalGradient(0f to CrateColors.Bg.copy(alpha = 0f), 0.6f to CrateColors.Bg.copy(alpha = 0.96f)))
+            // The fade keeps hints legible over scrolling content; skip it on a solid panel.
+            .then(if (fade) Modifier.background(Brush.verticalGradient(0f to CrateColors.Bg.copy(alpha = 0f), 0.6f to CrateColors.Bg.copy(alpha = 0.96f))) else Modifier)
             .padding(horizontal = 24.dp)
             .clearAndSetSemantics { },
         horizontalArrangement = Arrangement.spacedBy(20.dp, Alignment.End),

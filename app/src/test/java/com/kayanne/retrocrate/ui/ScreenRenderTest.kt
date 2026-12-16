@@ -30,6 +30,9 @@ import com.kayanne.retrocrate.domain.model.Platform
 import com.kayanne.retrocrate.feature.home.HeroSpotlight
 import com.kayanne.retrocrate.feature.detail.GameDetailUiState
 import com.kayanne.retrocrate.feature.detail.GamePage
+import com.kayanne.retrocrate.feature.detail.SourcePanel
+import com.kayanne.retrocrate.feature.detail.DownloadPicker
+import com.kayanne.retrocrate.data.source.DownloadCandidate
 import com.kayanne.retrocrate.core.ui.BackButton
 import com.kayanne.retrocrate.feature.library.LibraryContent
 import com.kayanne.retrocrate.feature.settings.SettingsContent
@@ -197,7 +200,7 @@ class ScreenRenderTest {
     }
 
     @Composable
-    private fun GameFrame(download: DownloadState) {
+    private fun GameFrame(download: DownloadState, picker: DownloadPicker? = null) {
         val inputMode = LocalInputModeManager.current
         LaunchedEffect(Unit) { inputMode.requestInputMode(InputMode.Keyboard) }
         val metroid = Game(
@@ -228,6 +231,15 @@ class ScreenRenderTest {
                     hints = listOf(Hint("A", "Select"), Hint("X", "Wishlist"), Hint("B", "Back")),
                     modifier = Modifier.align(Alignment.BottomCenter),
                 )
+                if (picker != null) {
+                    Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.55f)))
+                    SourcePanel(
+                        state = picker, gameTitle = "Super Metroid",
+                        onAuto = {}, onSourceSelected = {}, onCandidateSelected = {},
+                        onNxbrewGameSelected = {}, onNxbrewFileSelected = {}, onStepBack = {},
+                        modifier = Modifier.align(Alignment.CenterEnd),
+                    )
+                }
             }
         }
     }
@@ -493,4 +505,33 @@ class ScreenRenderTest {
     fun settingsDebrid() = renderSettings(SettingsSection.DEBRID, "settings-debrid") {
         compose.onNodeWithContentDescription("Premiumize API key").requestFocus()
     }
+
+    private fun renderPicker(picker: DownloadPicker, name: String, focus: String) {
+        compose.setContent { GameFrame(DownloadState.NotStarted, picker) }
+        settle()
+        compose.onNodeWithContentDescription(focus, substring = true).requestFocus()
+        settle()
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/$name.png")
+        settle()
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/$name.png")
+    }
+
+    @Test
+    fun pickerSources() = renderPicker(
+        DownloadPicker.Sources(listOf("Vimm's Lair", "Internet Archive"), hint = null),
+        "picker", "Best match",
+    )
+
+    @Test
+    fun pickerFiles() = renderPicker(
+        DownloadPicker.Candidates(
+            "Vimm's Lair",
+            listOf(
+                DownloadCandidate("Vimm's Lair", "Super Metroid (Japan, USA)", "USA", 3_145_728, null) { null },
+                DownloadCandidate("Vimm's Lair", "Super Metroid (Europe)", "Europe", 3_145_728, null) { null },
+                DownloadCandidate("Vimm's Lair", "Super Metroid (Japan, USA) (Rev 1)", "USA", 3_145_728, null) { null },
+            ),
+        ),
+        "picker-files", "Super Metroid (Japan, USA). USA",
+    )
 }
