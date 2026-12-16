@@ -28,6 +28,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import com.kayanne.retrocrate.core.ui.scrollsToTopOnFocus
 import com.kayanne.retrocrate.core.ui.ScrollToTopWithTopBar
+import com.kayanne.retrocrate.core.ui.scrollsToEndOnDown
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -126,7 +127,7 @@ internal fun HomeContent(
         LazyColumn(
             state = listState,
             // Runs on under the hint bar, whose fade sits over it.
-            modifier = Modifier.fillMaxSize().fadingEdges(bottom = 0.dp),
+            modifier = Modifier.fillMaxSize().fadingEdges(bottom = 0.dp).scrollsToEndOnDown(listState),
             contentPadding = PaddingValues(bottom = contentPadding.calculateBottomPadding() + 16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {

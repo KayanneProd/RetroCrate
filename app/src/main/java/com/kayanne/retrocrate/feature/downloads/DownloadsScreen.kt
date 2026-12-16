@@ -1,5 +1,6 @@
 package com.kayanne.retrocrate.feature.downloads
 
+import com.kayanne.retrocrate.core.ui.scrollsToEndOnDown
 import com.kayanne.retrocrate.data.download.DownloadKeys
 import android.net.Uri
 import android.text.format.DateUtils
@@ -102,10 +103,12 @@ internal fun DownloadsContent(
     Box(Modifier.fillMaxSize().background(CrateColors.Bg)) {
         AmbientBackdrop(imageUrl = state.current?.game?.boxArtUrl, sharp = false)
 
+        val pageScroll = rememberScrollState()
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .verticalScroll(rememberScrollState())
+                .scrollsToEndOnDown(pageScroll)
+                .verticalScroll(pageScroll)
                 .windowInsetsPadding(WindowInsets.safeDrawing)
                 .padding(start = 40.dp, end = 40.dp, top = 64.dp, bottom = 72.dp),
             verticalArrangement = Arrangement.spacedBy(28.dp),

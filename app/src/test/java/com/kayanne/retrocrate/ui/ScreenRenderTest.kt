@@ -258,6 +258,15 @@ class ScreenRenderTest {
     @Test
     fun game() = renderGame(DownloadState.NotStarted, "game", "Install")
 
+    // Other screen shapes: the layout follows the screen it's on, not the Thor's.
+    @Test
+    @Config(qualifiers = "w800dp-h360dp-land-xxhdpi") // a 20:9 phone
+    fun gameOnWidePhone() = renderGame(DownloadState.NotStarted, "game-wide-phone", "Install")
+
+    @Test
+    @Config(qualifiers = "w1280dp-h800dp-land-xhdpi") // a 16:10 tablet
+    fun gameOnTablet() = renderGame(DownloadState.NotStarted, "game-tablet", "Install")
+
     @Test
     fun gameDownloading() = renderGame(
         DownloadState.InProgress(2_202_009, 3_145_728), "game-downloading", "Watch trailer",
@@ -385,7 +394,7 @@ class ScreenRenderTest {
             RetroCrateTheme {
                 BrowseContent(
                     BrowseUiState(
-                        title = "Metroid", games = members, collectionId = "metroid",
+                        title = "Metroid", games = members, loaded = true, collectionId = "metroid",
                         isSaved = true, ownedCount = 2, nextToGet = members[2],
                     ),
                     onBack = {}, onOpenGame = {}, onToggleSaved = {},

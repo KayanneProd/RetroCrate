@@ -45,6 +45,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import com.kayanne.retrocrate.core.ui.scrollsToTopOnFocus
 import com.kayanne.retrocrate.core.ui.ScrollToTopWithTopBar
+import com.kayanne.retrocrate.core.ui.scrollsToEndOnDown
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.focus.focusRequester
@@ -166,7 +167,8 @@ internal fun SearchContent(
                     .fillMaxSize()
                     .padding(top = contentPadding.calculateTopPadding())
                     // Runs on under the hint bar, whose fade sits over it (as in beta 1).
-                    .fadingEdges(bottom = 0.dp),
+                    .fadingEdges(bottom = 0.dp)
+                    .scrollsToEndOnDown(listState),
                 contentPadding = PaddingValues(
                     start = contentPadding.calculateStartPadding(layoutDirection),
                     end = contentPadding.calculateEndPadding(layoutDirection),

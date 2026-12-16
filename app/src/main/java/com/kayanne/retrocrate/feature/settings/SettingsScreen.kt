@@ -1,5 +1,6 @@
 package com.kayanne.retrocrate.feature.settings
 
+import com.kayanne.retrocrate.core.ui.scrollsToEndOnDown
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -170,11 +171,13 @@ internal fun SettingsContent(
             }
         }
         Box(Modifier.width(1.dp).fillMaxHeight().background(CrateColors.Outline))
+        val pageScroll = rememberScrollState()
         Column(
             Modifier
                 .weight(1f)
                 .fillMaxHeight()
-                .verticalScroll(rememberScrollState())
+                .scrollsToEndOnDown(pageScroll)
+                .verticalScroll(pageScroll)
                 .padding(start = 40.dp, end = 40.dp, bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {

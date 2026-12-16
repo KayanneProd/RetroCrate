@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -190,7 +191,9 @@ internal fun SourcePanel(
 
     Column(
         modifier
-            .width(480.dp)
+            // At most 480dp, never wider than the screen it's on.
+            .widthIn(max = 480.dp)
+            .fillMaxWidth()
             .fillMaxHeight()
             .background(CrateColors.Surface)
             .pointerInput(Unit) { detectTapGestures { } } // eat taps so they don't reach the scrim (not focusable)

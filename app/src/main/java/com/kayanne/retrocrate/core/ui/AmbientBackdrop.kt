@@ -7,9 +7,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -32,9 +30,9 @@ import com.kayanne.retrocrate.core.designsystem.CrateColors
 import com.kayanne.retrocrate.core.designsystem.reduceMotion
 
 /**
- * The screen's mood, taken from the focused game (DESIGN.md §1 Delight). [sharp] (a hero
- * screenshot): pixel-crisp on the right, fading out on the left where the hero text sits.
- * Otherwise a soft blur of the art across the whole screen under an even dim. Either way, with a
+ * The screen's mood, taken from the focused game (DESIGN.md §1 Delight). The art always fills the
+ * whole screen, whatever its shape. [sharp] (a hero screenshot): pixel-crisp, dimmed more on the
+ * left where the hero text sits. Otherwise a soft blur under an even dim. Either way, with a
  * wash of the art's own most vivid color. [onAmbient] reports that color so focus glows can
  * match it.
  */
@@ -56,7 +54,7 @@ fun AmbientBackdrop(
             label = "backdrop",
             modifier = Modifier.fillMaxSize(),
         ) { url ->
-            if (url != null) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.CenterEnd) {
+            if (url != null) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 AsyncImage(
                     model = ImageRequest.Builder(context).data(url).allowHardware(false).build(),
                     contentDescription = null, // decorative: the title is read elsewhere
@@ -70,8 +68,7 @@ fun AmbientBackdrop(
                         }
                     },
                     modifier = Modifier
-                        .fillMaxHeight()
-                        .fillMaxWidth(if (sharp) 0.72f else 1f)
+                        .fillMaxSize()
                         .then(if (sharp) Modifier else Modifier.blur(28.dp)),
                     alpha = if (sharp) 0.9f else 0.55f,
                 )
@@ -86,13 +83,13 @@ private fun BoxScope.Scrims(ambient: Color, sharp: Boolean) {
     Box(
         Modifier.matchParentSize().background(
             if (sharp) {
-                // Left-to-right fade keeps the hero text on the left above 4.5:1 regardless of the art.
+                // Heavier on the left keeps the hero text there above 4.5:1 whatever the art, while
+                // the art still reaches the edge (a solid band reads as a black bar, not a fade).
                 Brush.horizontalGradient(
-                    0.0f to CrateColors.Bg,
-                    0.2f to CrateColors.Bg,
-                    0.45f to CrateColors.Bg.copy(alpha = 0.82f),
-                    0.72f to CrateColors.Bg.copy(alpha = 0.25f),
-                    1.0f to CrateColors.Bg.copy(alpha = 0.45f),
+                    0.0f to CrateColors.Bg.copy(alpha = 0.86f),
+                    0.35f to CrateColors.Bg.copy(alpha = 0.78f),
+                    0.6f to CrateColors.Bg.copy(alpha = 0.4f),
+                    1.0f to CrateColors.Bg.copy(alpha = 0.3f),
                 )
             } else {
                 // Blurred art at 55% is already dark; an even dim keeps text legible everywhere.

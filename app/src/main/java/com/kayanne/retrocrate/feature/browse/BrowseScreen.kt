@@ -92,7 +92,7 @@ internal fun BrowseContent(
                 item(key = "header") {
                     Header(state, onOpenGame, onToggleSaved, Modifier.padding(horizontal = Edge).padding(bottom = 8.dp))
                 }
-                if (state.games.isEmpty()) {
+                if (state.loaded && state.games.isEmpty()) {
                     item(key = "empty") {
                         Text(
                             "No games here yet.",
@@ -149,7 +149,11 @@ private fun Header(
             )
             val count = "${state.games.size} game${if (state.games.size == 1) "" else "s"}"
             Text(
-                if (isCollection) "$count · in release order" else count,
+                when {
+                    !state.loaded -> "Loading…"
+                    isCollection -> "$count · in release order"
+                    else -> count
+                },
                 style = MaterialTheme.typography.bodyMedium,
                 color = CrateColors.TextSecondary,
             )

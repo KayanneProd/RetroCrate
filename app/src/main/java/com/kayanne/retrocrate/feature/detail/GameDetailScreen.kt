@@ -1,5 +1,6 @@
 package com.kayanne.retrocrate.feature.detail
 
+import com.kayanne.retrocrate.core.ui.scrollsToEndOnDown
 import android.net.Uri
 import android.view.KeyEvent as AndroidKeyEvent
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -14,6 +15,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -300,10 +302,14 @@ internal fun GamePage(
     // Controller users land on the primary action.
     LaunchedEffect(game.id) { runCatching { installFocus.requestFocus() } }
 
-    Box(Modifier.fillMaxSize()) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        // The box art scales with the screen's height (a third of it, at most 150dp), so a short
+        // phone screen still shows the Install button without scrolling.
+        val artHeight = minOf(150.dp, maxHeight * 0.32f)
         // The first shot is usually the title screen: the most iconic, least HUD noise.
         val backdrop = state.screenshots.firstOrNull() ?: game.heroArtUrl
         AmbientBackdrop(imageUrl = backdrop ?: game.boxArtUrl, sharp = backdrop != null)
+        val pageScroll = rememberScrollState()
 
         Column(
             modifier = Modifier
@@ -312,10 +318,11 @@ internal fun GamePage(
                 // The scroll area starts below the Back button: if it ran under it, D-pad Down from
                 // Back would find nothing "below" and focus would stay stuck on Back.
                 .padding(top = 60.dp)
-                .verticalScroll(rememberScrollState())
+                .scrollsToEndOnDown(pageScroll)
+                .verticalScroll(pageScroll)
                 .padding(start = 40.dp, top = 4.dp, bottom = 56.dp), // no end padding: the media shelf bleeds off the edge
         ) {
-            Box(Modifier.padding(end = 40.dp)) { Header(game) }
+            Box(Modifier.padding(end = 40.dp)) { Header(game, artHeight) }
             Spacer(Modifier.height(22.dp))
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 InstallControl(
@@ -361,12 +368,12 @@ internal fun GamePage(
 }
 
 @Composable
-private fun Header(game: Game) {
+private fun Header(game: Game, artHeight: androidx.compose.ui.unit.Dp) {
     Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(24.dp)) {
         // The box, in its real shape.
         Box(
             Modifier
-                .height(150.dp)
+                .height(artHeight)
                 .aspectRatio(game.platform.style.boxRatio)
                 .clip(RoundedCornerShape(10.dp))
                 .background(CrateColors.Surface)
