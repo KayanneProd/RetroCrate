@@ -452,7 +452,7 @@ private fun ExtraRow(extra: ExtraDownload, onCancel: () -> Unit) {
     val (icon, tint, status) = when (state) {
         is DownloadState.Completed -> Triple(Icons.Rounded.Check, CrateColors.GoLight, "On your device")
         is DownloadState.Failed -> Triple(Icons.Rounded.ErrorOutline, CrateColors.Danger, state.reason)
-        is DownloadState.Queued -> Triple(Icons.Rounded.Download, CrateColors.TextSecondary, "Queued")
+        is DownloadState.Queued -> Triple(Icons.Rounded.Download, CrateColors.TextSecondary, queuedLabel(state))
         is DownloadState.Preparing -> Triple(Icons.Rounded.Download, CrateColors.TextSecondary, state.message)
         is DownloadState.InProgress -> Triple(
             Icons.Rounded.Download,
@@ -502,6 +502,10 @@ private fun ExtraRow(extra: ExtraDownload, onCancel: () -> Unit) {
     }
 }
 
+// Downloads run one at a time: say where this one is in line.
+private fun queuedLabel(state: DownloadState.Queued): String =
+    if (state.position <= 1) "Queued · up next" else "Queued · #${state.position} in line"
+
 private enum class Phase { Idle, Active, Done, Failed }
 
 private fun DownloadState.phase() = when (this) {
@@ -519,7 +523,7 @@ private fun ProgressPill(state: DownloadState, onClick: () -> Unit) {
         else -> null
     }
     val label = when (state) {
-        is DownloadState.Queued -> "Queued"
+        is DownloadState.Queued -> queuedLabel(state)
         is DownloadState.Preparing -> state.message + (fraction?.let { " · ${(it * 100).toInt()}%" } ?: "")
         is DownloadState.InProgress -> buildString {
             fraction?.let { append((it * 100).toInt()).append("%  ·  ") }

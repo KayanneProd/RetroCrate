@@ -22,6 +22,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import com.kayanne.retrocrate.domain.model.Platform
 import okhttp3.Call
@@ -63,6 +64,14 @@ object DownloadCoordinator {
     }
 
     private val _downloads = MutableStateFlow<Map<String, DownloadState>>(emptyMap())
+
+    // One download at a time; the rest wait their turn and show their place in line.
+    private val queue = DownloadQueue { waiting ->
+        waiting.forEachIndexed { i, key ->
+            val state = _downloads.value[key]
+            if (state is DownloadState.Queued && state.position != i + 1) update(key, DownloadState.Queued(i + 1))
+        }
+    }
     val downloads: StateFlow<Map<String, DownloadState>> = _downloads.asStateFlow()
 
     // The actual file each game resolves to (the extracted ROM name) and its download size, so the
@@ -91,8 +100,8 @@ object DownloadCoordinator {
         cancelling.add(gameId)
         runCatching { calls.remove(gameId)?.cancel() }
         jobs.remove(gameId)?.cancel()
-        _downloads.value = _downloads.value - gameId
-        _info.value = _info.value - gameId
+        _downloads.update { it - gameId }
+        _info.update { it - gameId }
     }
 
     // Auto: resolve the best source via the chain (with the debrid non-cached fallback).
@@ -134,7 +143,7 @@ object DownloadCoordinator {
         } else {
             original.copy(id = DownloadKeys.extra(original.id, extraLabel), title = "${original.title} · $extraLabel")
         }
-        _targets.value = _targets.value + (game.id to game)
+        _targets.update { it + (game.id to game) }
         val current = _downloads.value[game.id]
         if (current is DownloadState.InProgress || current is DownloadState.Queued) {
             Log.i(TAG, "Already downloading ${game.title}; ignoring duplicate request.")
@@ -142,13 +151,13 @@ object DownloadCoordinator {
         }
         val appContext = context.applicationContext
         cancelling.remove(game.id) // fresh start clears any stale stop flag from a prior cancel
-        update(game.id, DownloadState.Queued(position = 0))
+        update(game.id, DownloadState.Queued(position = 1))
         // Start the foreground service while we're still in the foreground (user just tapped
         // Install) so the download survives the screen turning off or the app being backgrounded.
         DownloadService.start(appContext)
         val job = scope.launch {
             try {
-                runDownload(game, appContext, candidate, hosterLink, subfolder)
+                queue.run(game.id) { runDownload(game, appContext, candidate, hosterLink, subfolder) }
             } catch (t: Throwable) {
                 if (game.id in cancelling) {
                     Log.i(TAG, "Download stopped for ${game.title}")
@@ -351,7 +360,7 @@ object DownloadCoordinator {
                 return
             }
 
-            _info.value = _info.value + (game.id to DownloadInfo(rom.romName, total))
+            _info.update { it + (game.id to DownloadInfo(rom.romName, total)) }
 
             tree.findFile(rom.romName)?.delete()
             val outFile = tree.createFile(mimeFor(rom.romName), rom.romName) ?: run {
@@ -518,7 +527,7 @@ object DownloadCoordinator {
                         return
                     }
                     val romName = ArchiveExtractor.romName(item.path)
-                    _info.value = _info.value + (game.id to DownloadInfo(romName, total))
+                    _info.update { it + (game.id to DownloadInfo(romName, total)) }
                     tree.findFile(romName)?.delete()
                     val outFile = tree.createFile(mimeFor(romName), romName) ?: run {
                         update(game.id, DownloadState.Failed("Couldn't create $romName in the chosen folder."))
@@ -744,7 +753,7 @@ object DownloadCoordinator {
         if (single == null) writeM3uIfMultiDisc(context, subDir, folderName, written)
         val filename = if (single != null) written[0] else folderName
         val uri = single?.uri ?: subDir.uri
-        _info.value = _info.value + (game.id to DownloadInfo(filename, total))
+        _info.update { it + (game.id to DownloadInfo(filename, total)) }
         update(game.id, DownloadState.Completed(uri.toString()))
         DownloadHistoryStore.add(
             context,
@@ -970,7 +979,7 @@ object DownloadCoordinator {
         // Once a stop is in flight, ignore the coroutine's trailing progress/error updates — cancel()
         // has already set the final (absent) state and these would just flicker it back.
         if (gameId in cancelling) return
-        _downloads.value = _downloads.value + (gameId to state)
+        _downloads.update { it + (gameId to state) }
     }
 
     private fun mimeFor(filename: String): String {
