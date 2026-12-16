@@ -230,7 +230,7 @@ private fun NavHostController.navigateTopLevel(destination: TopLevelDestination)
 }
 
 @Composable
-private fun CrateTopBar(
+internal fun CrateTopBar(
     current: TopLevelDestination,
     onNavigate: (TopLevelDestination) -> Unit,
     onOpenDownloads: () -> Unit,
@@ -297,6 +297,19 @@ private fun TopTab(label: String, selected: Boolean, onClick: () -> Unit) {
             .crateFocus(shape = RoundedCornerShape(12.dp), interactionSource = interaction, scaleOnFocus = 1.04f)
             .clip(RoundedCornerShape(12.dp))
             .selectable(selected = selected, interactionSource = interaction, indication = null, role = Role.Tab, onClick = onClick)
+            .drawBehind {
+                // Selected underline, inset to the label. Drawn, so it can't affect the tab's size.
+                if (selected) {
+                    val inset = 14.dp.toPx()
+                    val h = 3.dp.toPx()
+                    drawRoundRect(
+                        CrateColors.Focus,
+                        topLeft = Offset(inset, size.height - 7.dp.toPx() - h),
+                        size = Size(size.width - inset * 2, h),
+                        cornerRadius = CornerRadius(h),
+                    )
+                }
+            }
             .padding(horizontal = 14.dp),
         contentAlignment = Alignment.Center,
     ) {
@@ -305,17 +318,6 @@ private fun TopTab(label: String, selected: Boolean, onClick: () -> Unit) {
             style = MaterialTheme.typography.titleSmall,
             color = if (selected) CrateColors.Text else CrateColors.TextSecondary,
         )
-        if (selected) {
-            Box(
-                Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(bottom = 7.dp)
-                    .fillMaxWidth()
-                    .height(3.dp)
-                    .clip(CircleShape)
-                    .background(CrateColors.Focus),
-            )
-        }
     }
 }
 

@@ -1,6 +1,9 @@
 package com.kayanne.retrocrate.core.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
@@ -170,14 +173,15 @@ fun BoxArt(game: Game, modifier: Modifier = Modifier, fit: Boolean = false) {
                     .background(Brush.linearGradient(listOf(accent.copy(alpha = 0.45f), CrateColors.Surface))),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(
+                // Auto-sized so long titles in narrow (tall) boxes shrink instead of breaking
+                // mid-word; bottom padding keeps clear of the platform tag.
+                BasicText(
                     text = game.title,
-                    fontFamily = BarlowDisplay,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = CrateColors.Text,
+                    style = MaterialTheme.typography.titleMedium.copy(fontFamily = BarlowDisplay, color = CrateColors.Text),
                     maxLines = 4,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(12.dp),
+                    autoSize = TextAutoSize.StepBased(minFontSize = 11.sp, maxFontSize = 18.sp, stepSize = 1.sp),
+                    modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 32.dp),
                 )
             }
         } else {

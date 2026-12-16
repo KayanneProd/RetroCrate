@@ -54,6 +54,16 @@ android {
         compose = true
         buildConfig = true
     }
+    testOptions {
+        // Robolectric needs merged resources (fonts, raw sounds) for the screenshot renders.
+        unitTests.isIncludeAndroidResources = true
+        // Forward -Droborazzi.test.record=true (and RC_ART_DIR) from the Gradle command line.
+        unitTests.all { test ->
+            System.getProperties().stringPropertyNames().filter { it.startsWith("roborazzi.") }
+                .forEach { test.systemProperty(it, System.getProperty(it)) }
+            System.getenv("RC_ART_DIR")?.let { test.environment("RC_ART_DIR", it) }
+        }
+    }
 }
 
 dependencies {
@@ -110,6 +120,11 @@ dependencies {
 
     // Test
     testImplementation(libs.junit)
+    testImplementation(libs.robolectric)
+    testImplementation(libs.roborazzi)
+    testImplementation(libs.roborazzi.compose)
+    testImplementation(platform(libs.androidx.compose.bom))
+    testImplementation(libs.androidx.compose.ui.test.junit4)
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)
     androidTestImplementation(libs.androidx.espresso.core)
     androidTestImplementation(libs.androidx.junit)

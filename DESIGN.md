@@ -104,6 +104,12 @@ is "it's on your device, in the right folder, ready for your launcher."
 ## 4. Process
 - **Mockups first** for any new screen or major visual change: HTML mockups live in
   `design/mockups/`, rendered at the Thor main screen's 1920×1080, and are reviewed before the Compose work.
+- **Render the real thing:** `app/src/test/.../ui/ScreenRenderTest.kt` draws actual Compose screens to
+  PNG on the JVM (Robolectric + Roborazzi, no emulator). Run with
+  `RC_ART_DIR=<thumbnails> ./gradlew :app:testDebugUnitTest --tests '*ScreenRenderTest*' -Droborazzi.test.record=true`;
+  output lands in `app/build/outputs/roborazzi/`. Compare against the mockup before shipping.
+- **Sound:** UI sounds are original synthesis (`design/sounds/make_sounds.py`), never sampled from
+  other products. Controller-driven only; touch stays silent; one toggle in Settings turns them off.
 - **Review every UI PR against §1–3**, and say in the PR how it meets each pillar (or why not).
 - **Check it on the device:** D-pad through the whole flow, TalkBack pass, 200% font scale, and
   animations off, before calling a UI change done.

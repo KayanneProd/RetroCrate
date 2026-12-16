@@ -49,8 +49,13 @@ fun AmbientBackdrop(
     val context = LocalContext.current
 
     Box(modifier.fillMaxSize().background(CrateColors.Bg)) {
-        Crossfade(targetState = imageUrl, animationSpec = tween(if (reduceMotion()) 0 else 450), label = "backdrop") { url ->
-            if (url != null) {
+        Crossfade(
+            targetState = imageUrl,
+            animationSpec = tween(if (reduceMotion()) 0 else 450),
+            label = "backdrop",
+            modifier = Modifier.fillMaxSize(),
+        ) { url ->
+            if (url != null) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.CenterEnd) {
                 AsyncImage(
                     model = ImageRequest.Builder(context).data(url).allowHardware(false).build(),
                     contentDescription = null, // decorative: the title is read elsewhere
@@ -64,7 +69,6 @@ fun AmbientBackdrop(
                         }
                     },
                     modifier = Modifier
-                        .align(Alignment.CenterEnd)
                         .fillMaxHeight()
                         .fillMaxWidth(0.72f)
                         .then(if (sharp) Modifier else Modifier.blur(28.dp)),

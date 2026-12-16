@@ -1,0 +1,163 @@
+package com.kayanne.retrocrate.ui
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.requestFocus
+import androidx.compose.ui.unit.dp
+import com.github.takahirom.roborazzi.captureRoboImage
+import com.kayanne.retrocrate.core.designsystem.RetroCrateTheme
+import com.kayanne.retrocrate.core.ui.AmbientBackdrop
+import com.kayanne.retrocrate.core.ui.ControllerHints
+import com.kayanne.retrocrate.core.ui.GameRail
+import com.kayanne.retrocrate.core.ui.Hint
+import com.kayanne.retrocrate.domain.model.Game
+import com.kayanne.retrocrate.domain.model.Platform
+import com.kayanne.retrocrate.feature.home.HeroSpotlight
+import com.kayanne.retrocrate.navigation.CrateTopBar
+import com.kayanne.retrocrate.navigation.TopLevelDestination
+import java.io.File
+import org.junit.Before
+import org.junit.Rule
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.test.core.app.ApplicationProvider
+import coil3.ImageLoader
+import coil3.SingletonImageLoader
+import coil3.request.allowHardware
+import kotlinx.coroutines.Dispatchers
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/**
+ * Renders real Compose screens to PNG on the JVM — the "what you'll see on the device" check that
+ * pairs with the HTML mockups in design/mockups. Thor main screen: 960×540 dp at 2× = 1920×1080.
+ *
+ * Art: set RC_ART_DIR to a folder of libretro thumbnails named like `chrono_Named_Boxarts.png`
+ * (see design/mockups/games.js for the set). Without it, the typographic art fallback renders.
+ *
+ * Run: ./gradlew :app:testDebugUnitTest --tests '*ScreenRenderTest*' -Droborazzi.test.record=true
+ * Output: app/build/outputs/roborazzi/
+ */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [34], qualifiers = "w960dp-h540dp-land-xhdpi")
+class ScreenRenderTest {
+
+    @get:Rule
+    val compose = createComposeRule()
+
+    private val artDir = System.getenv("RC_ART_DIR")?.let(::File)?.takeIf { it.isDirectory }
+
+    private fun art(key: String, kind: String = "Boxarts") =
+        artDir?.let { File(it, "${key}_Named_$kind.png") }?.takeIf { it.exists() }?.let { "file://${it.absolutePath}" }
+
+    private fun game(key: String, title: String, platform: Platform, year: Int, genre: String, dev: String, pitch: String? = null) =
+        Game(
+            id = key, title = title, platform = platform, releaseYear = year, genres = listOf(genre), developer = dev,
+            description = pitch, boxArtUrl = art(key), screenshots = listOfNotNull(art(key, "Snaps")),
+        )
+
+    private val chrono = game(
+        "chrono", "Chrono Trigger", Platform.SNES, 1995, "RPG", "Square",
+        "A band of unlikely heroes leaps across eras to stop the end of the world. 13 endings, one of the best soundtracks ever written.",
+    )
+    private val shelf = listOf(
+        game("oot", "The Legend of Zelda: Ocarina of Time", Platform.N64, 1998, "Adventure", "Nintendo EAD"),
+        game("sotn", "Castlevania: Symphony of the Night", Platform.PS1, 1997, "Action", "Konami"),
+        game("smetroid", "Super Metroid", Platform.SNES, 1994, "Action", "Nintendo R&D1"),
+        game("sonic2", "Sonic the Hedgehog 2", Platform.GENESIS, 1992, "Platformer", "Sonic Team"),
+        game("fusion", "Metroid Fusion", Platform.GAME_BOY_ADVANCE, 2002, "Action", "Nintendo R&D1"),
+        game("earthbound", "EarthBound", Platform.SNES, 1995, "RPG", "Ape / HAL"),
+        game("sor2", "Streets of Rage 2", Platform.GENESIS, 1992, "Beat 'em up", "Sega"),
+    )
+
+    @Composable
+    private fun HomeFrame() {
+        var backdrop by remember { mutableStateOf<String?>(null) }
+        // Behave like the Thor after a D-pad press: buttons are focusable only in keyboard mode.
+        val inputMode = LocalInputModeManager.current
+        LaunchedEffect(Unit) { inputMode.requestInputMode(InputMode.Keyboard) }
+        RetroCrateTheme {
+            Box(Modifier.fillMaxSize()) {
+                AmbientBackdrop(imageUrl = backdrop)
+                Column(Modifier.padding(top = 56.dp)) {
+                    HeroSpotlight(
+                        featured = listOf(chrono, shelf[2], shelf[0], shelf[1], shelf[5]),
+                        onInstall = {}, onDetails = {},
+                        onCurrent = { backdrop = it.screenshots.firstOrNull() ?: it.boxArtUrl },
+                        modifier = Modifier.padding(bottom = 16.dp),
+                    )
+                    GameRail(
+                        title = "New arrivals",
+                        subtitle = "Newest releases in the catalog",
+                        games = shelf,
+                        onGameClick = {},
+                        capsuleHeight = 120.dp,
+                    )
+                }
+                CrateTopBar(current = TopLevelDestination.HOME, onNavigate = {}, onOpenDownloads = {}, modifier = Modifier.align(Alignment.TopStart))
+                ControllerHints(
+                    hints = listOf(Hint("A", "Select"), Hint("Y", "Search"), Hint("L1", "Prev tab"), Hint("R1", "Next tab")),
+                    modifier = Modifier.align(Alignment.BottomCenter),
+                )
+            }
+        }
+    }
+
+    private fun settle() {
+        // Let Coil decode off-thread art, then advance a few frames for crossfades/springs.
+        repeat(6) {
+            Thread.sleep(150)
+            compose.mainClock.advanceTimeBy(250)
+            compose.waitForIdle()
+        }
+    }
+
+    @Before
+    fun softwareBitmaps() {
+        // Robolectric can't draw GPU bitmaps; the device can. Software-only for renders.
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        // Decode on the main thread too: Robolectric's native bitmap code crashes when called from
+        // Coil's background decoder threads (JNI "Class not found: java/nio/ShortBuffer").
+        SingletonImageLoader.setUnsafe(
+            ImageLoader.Builder(context)
+                .allowHardware(false)
+                .fetcherCoroutineContext(Dispatchers.Main.immediate)
+                .decoderCoroutineContext(Dispatchers.Main.immediate)
+                .build(),
+        )
+    }
+
+    @Test
+    fun home() {
+        compose.mainClock.autoAdvance = false
+        compose.setContent { HomeFrame() }
+        settle()
+        compose.onNodeWithText("Install").requestFocus()
+        compose.onNodeWithText("Install").assertIsFocused()
+        // Focus pauses the spotlight's timer, so real time can run now (Coil's crossfades need it).
+        compose.mainClock.autoAdvance = true
+        settle()
+        // Coil's crossfade starts on first draw; draw once, let it finish, then capture for real.
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/home.png")
+        settle()
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/home.png")
+    }
+}
