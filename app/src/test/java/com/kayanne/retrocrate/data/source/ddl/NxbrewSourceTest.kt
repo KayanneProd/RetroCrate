@@ -216,4 +216,43 @@ class NxbrewSourceTest {
         assertEquals(Platform.SWITCH, NxbrewSource.consoleOf("Kirby and the Forgotten Land Switch NSP + Update"))
         assertEquals(Platform.SWITCH, NxbrewSource.consoleOf("Kill It With Fire 2 Switch NSP"))
     }
+
+    @Test
+    fun `a listed page whose title matches is the confident pick`() {
+        val listed = listOf(
+            "https://nxbrew.net/deltarune-switch-nsp-update-eshop/" to "Deltarune Switch NSP + Update 1.07 (eShop)",
+            "https://nxbrew.net/undertale-switch-nsp-update-eshop/" to "Undertale Switch NSP + Update (eShop)",
+        )
+        val games = NxbrewSource.rank(listed, "UNDERTALE", Platform.SWITCH)
+        assertEquals(listOf("https://nxbrew.net/undertale-switch-nsp-update-eshop/"), games.map { it.pageUrl })
+        assertTrue(games.single().confident)
+    }
+
+    @Test
+    fun `the published list reads its own format`() {
+        val list = NxbrewIndex.parse("""{"generated":"x","games":[{"id":26637,"t":"Undertale Switch NSP","u":"https://nxbrew.net/undertale-switch-nsp-update-eshop/"},{"id":3,"t":"","u":"https://nxbrew.net/x/"}]}""")
+        assertEquals(listOf(26637), list.map { it.id })
+    }
+
+    @Test
+    fun `api search results become page and title pairs`() {
+        val posts = NxbrewSource.parsePosts(
+            """[{"link":"https:\/\/nxbrew.net\/deltarune-chapter-12-switch-nsp-update-eshop\/","title":{"rendered":"Deltarune Chapter 1&#038;2 Switch NSP"}},{"link":"https:\/\/elsewhere.example\/x-y\/","title":{"rendered":"X"}}]""",
+        )
+        assertEquals(listOf("https://nxbrew.net/deltarune-chapter-12-switch-nsp-update-eshop/" to "Deltarune Chapter 1&2 Switch NSP"), posts)
+    }
+
+    // The API's post body has the same download area as the page, without the site around it.
+    @Test
+    fun `an api post body gives the same files as the page`() {
+        val html = """<p><strong>Download Links</strong></p><div><div><p><strong>Base Game NSP (172 MB)</strong></p></div><div><p><strong>DataNodes</strong><br><a href="https://ouo.io/b1">Download</a></p><p><strong>1Fichier</strong><br><a href="https://ouo.io/b2">Download</a></p></div></div><div><div><p><strong>Update 1.11 (v131072)</strong></p></div><div><p><a href="https://ouo.io/u1">DataNodes</a>, <a href="https://ouo.io/u2">1Fichier</a></p></div></div>"""
+        val body = kotlinx.serialization.json.buildJsonArray {
+            add(kotlinx.serialization.json.buildJsonObject { put("content", kotlinx.serialization.json.buildJsonObject { put("rendered", kotlinx.serialization.json.JsonPrimitive(html)) }) })
+        }.toString()
+        val doc = NxbrewSource.postDocument(body, "https://nxbrew.net/undertale-switch-nsp-update-eshop/")!!
+        val files = NxbrewSource.parseFiles(doc)
+        assertEquals(listOf("1Fichier", "DataNodes"), files.filter { it.section == NxbrewSection.BASE }.map { it.host })
+        assertEquals(2, files.count { it.section == NxbrewSection.UPDATE })
+        assertNull(NxbrewSource.postDocument("[]", "https://nxbrew.net/x-y/"))
+    }
 }

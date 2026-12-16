@@ -525,7 +525,7 @@ class ScreenRenderTest {
                 SourceCheck("Vimm's Lair", SourceCheck.Status.NOT_FOUND),
                 SourceCheck("Debrid", SourceCheck.Status.FOUND, sizeBytes = 6_400_000_000, speed = 2_400_000.0, speedFromPast = true),
                 SourceCheck("Internet Archive", SourceCheck.Status.FOUND, sizeBytes = 6_400_000_000, speed = 18_900_000.0),
-                SourceCheck("NXBrew (DDL)", SourceCheck.Status.CHECKING, testable = false),
+                SourceCheck("NXBrew (DDL)", SourceCheck.Status.UNREACHABLE, testable = false),
             ),
         ),
         "picker-availability", "Internet Archive",

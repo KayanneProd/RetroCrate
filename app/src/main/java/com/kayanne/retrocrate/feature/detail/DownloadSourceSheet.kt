@@ -230,7 +230,7 @@ internal fun SourcePanel(
                 is DownloadPicker.Candidates -> CandidatesStep(state.source, state.items, onCandidateSelected, onStepBack, first)
                 is DownloadPicker.NxbrewGames -> NxbrewGamesStep(state.games, onNxbrewGameSelected, onStepBack, first, state.hint)
                 is DownloadPicker.NxbrewFiles -> NxbrewFilesStep(state.game, state.files, onNxbrewFileSelected, onStepBack, first, state.hint)
-                is DownloadPicker.Empty -> EmptyStep(state.source, onStepBack, first)
+                is DownloadPicker.Empty -> EmptyStep(state.source, state.unreachable, onStepBack, first)
                 is DownloadPicker.Availability -> AvailabilityStep(state, onAvailabilitySelected, onTestSpeeds, onStepBack, first)
             }
         }
@@ -344,8 +344,11 @@ private fun AvailabilityStep(
 @Composable
 private fun CheckRow(check: SourceCheck, fastest: Boolean, onSelect: (String) -> Unit, modifier: Modifier = Modifier) {
     val found = check.status == SourceCheck.Status.FOUND
+    // Didn't answer: may still have it, so it stays a choice that asks again.
+    val retry = check.status == SourceCheck.Status.UNREACHABLE
     val detail = when (check.status) {
         SourceCheck.Status.CHECKING -> "Checking…"
+        SourceCheck.Status.UNREACHABLE -> "Didn't answer in time · Select to try again"
         SourceCheck.Status.NOT_FOUND -> check.note ?: "Doesn't have it"
         SourceCheck.Status.FOUND -> listOfNotNull(
             check.sizeBytes?.let(::formatBytes),
@@ -360,10 +363,10 @@ private fun CheckRow(check: SourceCheck, fastest: Boolean, onSelect: (String) ->
     val content: @Composable RowScope.() -> Unit = {
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(check.source, style = MaterialTheme.typography.titleSmall, color = if (found) CrateColors.Text else CrateColors.TextTertiary)
+                Text(check.source, style = MaterialTheme.typography.titleSmall, color = if (found || retry) CrateColors.Text else CrateColors.TextTertiary)
                 if (fastest) Text("FASTEST", style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.sp), color = CrateColors.GoLight)
             }
-            Text(detail, style = MaterialTheme.typography.bodySmall, color = if (found) CrateColors.TextSecondary else CrateColors.TextTertiary)
+            Text(detail, style = MaterialTheme.typography.bodySmall, color = if (found || retry) CrateColors.TextSecondary else CrateColors.TextTertiary)
         }
         when {
             check.status == SourceCheck.Status.CHECKING || check.testing ->
@@ -371,7 +374,7 @@ private fun CheckRow(check: SourceCheck, fastest: Boolean, onSelect: (String) ->
             found -> Chevron()
         }
     }
-    if (found) {
+    if (found || retry) {
         ChoiceRow(onClick = { onSelect(check.source) }, a11y = "${check.source}, $detail", modifier = modifier, content = content)
     } else {
         // Not a choice (yet): no focus stop, so the D-pad skips straight to the sources that have it.
@@ -523,11 +526,12 @@ private fun NxbrewFilesStep(
 }
 
 @Composable
-private fun EmptyStep(source: String, onStepBack: () -> Unit, first: FocusRequester) {
-    StepTitle("Nothing on $source")
+private fun EmptyStep(source: String, unreachable: Boolean, onStepBack: () -> Unit, first: FocusRequester) {
+    StepTitle(if (unreachable) "Couldn't reach $source" else "Nothing on $source")
     Spacer(Modifier.height(10.dp))
     Text(
-        "$source doesn't have a file for this game. Another source might.",
+        if (unreachable) "$source didn't answer in time, so it may still have this game. Its server is slow at times: try again in a minute, or pick another source."
+        else "$source doesn't have a file for this game. Another source might.",
         style = MaterialTheme.typography.bodyMedium,
         color = CrateColors.TextSecondary,
     )

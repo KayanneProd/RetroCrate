@@ -118,7 +118,7 @@ class GameDetailViewModel(
             runCatching { InternetArchiveSource.warm(game.platform) }
         }
         // NXBrew answers slowly (tens of seconds a page right now); look the game up while the
-        // player reads, so the picker and Auto's fallback find it already there.
+        // player reads, so the picker and Auto's list find it already there.
         viewModelScope.launch(Dispatchers.IO) {
             val game = uiState.filterIsInstance<GameDetailUiState.Loaded>().first().game
             if (offersNxbrew(game)) runCatching { NxbrewSource.prefetch(game.title, game.platform) }
@@ -251,18 +251,21 @@ class GameDetailViewModel(
                     )
                 }
             }
-            if (offersNxbrew(game)) launch {
-                val games = withTimeoutOrNull(NXBREW_STEP_TIMEOUT_MS) {
-                    runCatching { NxbrewSource.searchGames(game.title, game.platform) }.getOrDefault(emptyList())
-                }.orEmpty()
-                lastNxbrewGames = games
-                updateCheck(NxbrewSource.siteName) {
-                    when {
-                        games.any { g -> g.confident } -> it.copy(status = SourceCheck.Status.FOUND, testable = false, note = "Opens an ad page once")
-                        games.isNotEmpty() -> it.copy(status = SourceCheck.Status.FOUND, testable = false, note = "Possible matches")
-                        else -> it.copy(status = SourceCheck.Status.NOT_FOUND)
-                    }
-                }
+            if (offersNxbrew(game)) launch { checkNxbrew(game) }
+        }
+    }
+
+    private suspend fun checkNxbrew(game: Game) {
+        val games = withTimeoutOrNull(NXBREW_STEP_TIMEOUT_MS) {
+            runCatching { NxbrewSource.searchGames(game.title, game.platform) }.getOrNull()
+        }
+        if (games != null) lastNxbrewGames = games
+        updateCheck(NxbrewSource.siteName) {
+            when {
+                games == null -> it.copy(status = SourceCheck.Status.UNREACHABLE, note = null)
+                games.any { g -> g.confident } -> it.copy(status = SourceCheck.Status.FOUND, testable = false, note = "Opens an ad page once")
+                games.isNotEmpty() -> it.copy(status = SourceCheck.Status.FOUND, testable = false, note = "Possible matches")
+                else -> it.copy(status = SourceCheck.Status.NOT_FOUND)
             }
         }
     }
@@ -302,6 +305,13 @@ class GameDetailViewModel(
     /** Download from the source the player picked in Auto's list. */
     fun onAvailabilitySelected(source: String) {
         val game = loadedGame() ?: return
+        val check = (_picker.value as? DownloadPicker.Availability)?.checks?.firstOrNull { it.source == source }
+        if (check?.status == SourceCheck.Status.UNREACHABLE) {
+            // Ask again in place; the other rows keep their answers.
+            updateCheck(source) { it.copy(status = SourceCheck.Status.CHECKING) }
+            if (source == NxbrewSource.siteName) viewModelScope.launch { checkNxbrew(game) }
+            return
+        }
         if (source == NxbrewSource.siteName) {
             availabilityJob?.cancel()
             startNxbrewSearch(game)
@@ -345,8 +355,12 @@ class GameDetailViewModel(
         _picker.value = DownloadPicker.Loading(NxbrewSource.siteName)
         pickerJob = viewModelScope.launch {
             val games = withTimeoutOrNull(NXBREW_STEP_TIMEOUT_MS) {
-                runCatching { NxbrewSource.searchGames(game.title, game.platform) }.getOrDefault(emptyList())
-            }.orEmpty()
+                runCatching { NxbrewSource.searchGames(game.title, game.platform) }.getOrNull()
+            }
+            if (games == null) {
+                _picker.value = if (quietIfNone) DownloadPicker.Hidden else DownloadPicker.Empty(NxbrewSource.siteName, unreachable = true)
+                return@launch
+            }
             lastNxbrewGames = games
             val confident = games.filter { it.confident }
             when {
@@ -366,10 +380,10 @@ class GameDetailViewModel(
         _picker.value = DownloadPicker.Loading(NxbrewSource.siteName)
         pickerJob = viewModelScope.launch {
             val files = withTimeoutOrNull(NXBREW_STEP_TIMEOUT_MS) {
-                runCatching { NxbrewSource.loadFiles(nxGame.pageUrl) }.getOrDefault(emptyList())
-            }.orEmpty()
-            _picker.value = if (files.isEmpty()) {
-                DownloadPicker.Empty(NxbrewSource.siteName)
+                runCatching { NxbrewSource.loadFiles(nxGame.pageUrl) }.getOrNull()
+            }
+            _picker.value = if (files.isNullOrEmpty()) {
+                DownloadPicker.Empty(NxbrewSource.siteName, unreachable = files == null)
             } else {
                 DownloadPicker.NxbrewFiles(nxGame, files, hint)
             }
@@ -515,7 +529,7 @@ data class SourceCheck(
     val testing: Boolean = false,
     val note: String? = null,
 ) {
-    enum class Status { CHECKING, FOUND, NOT_FOUND }
+    enum class Status { CHECKING, FOUND, NOT_FOUND, UNREACHABLE }
 }
 
 sealed interface DownloadPicker {
@@ -531,7 +545,7 @@ sealed interface DownloadPicker {
     data class Sources(val sources: List<String>, val hint: String? = null, val extra: Boolean = false) : DownloadPicker
     data class Loading(val source: String) : DownloadPicker
     data class Candidates(val source: String, val items: List<DownloadCandidate>) : DownloadPicker
-    data class Empty(val source: String) : DownloadPicker
+    data class Empty(val source: String, val unreachable: Boolean = false) : DownloadPicker
     // NXBrew disambiguation: pick which game (base vs. sequel vs. edition) before its download links.
     data class NxbrewGames(val games: List<NxbrewGame>, val hint: String? = null) : DownloadPicker
     // NXBrew game chosen: its Base / Update / DLC download links, grouped by section.

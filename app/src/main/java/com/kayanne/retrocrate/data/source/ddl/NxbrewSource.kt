@@ -21,12 +21,18 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.Request
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
+import org.jsoup.parser.Parser
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import java.io.IOException
 
 // NXBrew — a Switch and Switch 2 DDL index. Its per-game pages list host-labelled download links (Base / Update /
 // DLC), but each href is an ouo.io ad-shortener, not a direct file-host URL (and debrid unlocks hosts,
-// not shorteners). So NXBrew is offered through the **source picker** (and as Auto's fallback, which
-// opens the same picker step when no direct source has the game) and
-// drives its own two-step flow: [searchGames] returns the matching game pages (the picker disambiguates
+// not shorteners). So NXBrew is offered through the **source picker** (and as a row in Auto's list
+// of sources) and drives its own two-step flow: [searchGames] returns the matching game pages (the picker disambiguates
 // when there's more than one — base vs. sequel vs. edition), then [loadFiles] returns that page's
 // section-tagged links. Picking a link opens it in a WebView for one human ad-tap; the app captures the
 // file-host link it redirects to and unlocks it via debrid. A human clears the gate, not a bot — the
@@ -35,6 +41,9 @@ import org.jsoup.nodes.Document
 // Selectors here key on stable signals (the `ouo.io` href, the host keyword in the link text, the
 // `/<slug>/` game-page shape) rather than brittle CSS classes — but the live site still drifts, so
 // failures log loudly for on-device hardening (the way the Vimm's parser was fixed). Switch and Switch 2 only.
+/** NXBrew didn't answer (it can take a minute a page), so whether it has the game is unknown. */
+class NxbrewUnreachable : IOException("NXBrew didn't answer")
+
 object NxbrewSource : RomSource {
 
     private const val TAG = "Nxbrew"
@@ -54,8 +63,8 @@ object NxbrewSource : RomSource {
     }
 
     // Answers are kept for a while and a request already on its way is shared, so the prefetch, a
-    // tap on NXBrew and Auto's fallback never each wait on the same slow page. Only real answers are
-    // kept: an empty one may have been a timeout.
+    // tap on NXBrew and Auto's list never each wait on the same slow page. Only real answers are
+    // kept: a failed or empty one is asked again next time.
     private const val KEEP_MS = 6L * 60 * 60 * 1000
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val searches = ConcurrentHashMap<String, Remembered<List<NxbrewGame>>>()
@@ -91,11 +100,42 @@ object NxbrewSource : RomSource {
     // Results for the other Switch (a "Switch 2" page when this is a Switch game, or the reverse) are
     // kept but never confident and listed last, so the right console's page is the one picked.
     suspend fun searchGames(title: String, platform: Platform = Platform.SWITCH): List<NxbrewGame> =
-        remembered(searches, "$platform|$title") { fetchGames(title, platform) }
+        remembered(searches, "$platform|$title") { findGames(title, platform) }
 
-    private suspend fun fetchGames(title: String, platform: Platform): List<NxbrewGame> = withContext(Dispatchers.IO) {
+    // The published list first: it answers at once. NXBrew itself is asked only when the list has no
+    // clear match (a page newer than the list, or no list downloaded yet). Throws [NxbrewUnreachable]
+    // when NXBrew didn't answer and the list had nothing, so "couldn't ask" never reads as "not there".
+    private suspend fun findGames(title: String, platform: Platform): List<NxbrewGame> = withContext(Dispatchers.IO) {
+        val listed = NxbrewIndex.entries.map { it.url to it.title }.filter { coverage(it.second, title) >= 0.5 }
+        val fromList = rank(listed, title, platform)
+        if (fromList.any { it.confident }) {
+            Log.i(TAG, "NXBrew list has \"$title\": ${fromList.size} candidate(s)")
+            return@withContext fromList
+        }
+        val asked = askNxbrew(title)
+        if (asked == null) {
+            if (fromList.isNotEmpty()) return@withContext fromList
+            throw NxbrewUnreachable()
+        }
+        rank((listed + asked).distinctBy { it.first }, title, platform)
+    }
+
+    // NXBrew's search: its WordPress API (seconds) before its search page (up to a minute). Null when
+    // neither answered.
+    private fun askNxbrew(title: String): List<Pair<String, String>>? {
+        val api = "$BASE/wp-json/wp/v2/posts".toHttpUrl().newBuilder()
+            .addQueryParameter("search", searchTerm(title))
+            .addQueryParameter("per_page", "20")
+            .addQueryParameter("_fields", "link,title")
+            .build().toString()
+        fetchJson(api)?.let { body ->
+            runCatching { parsePosts(body) }.getOrNull()?.let { posts ->
+                Log.i(TAG, "NXBrew API search \"$title\": ${posts.size} result(s)")
+                return posts
+            }
+        }
         val url = "$BASE/".toHttpUrl().newBuilder().addQueryParameter("s", searchTerm(title)).build().toString()
-        val doc = fetchDoc(url) ?: return@withContext emptyList()
+        val doc = fetchDoc(url) ?: return null
         // Select all anchors and filter in code (a Jsoup [href^=…] selector on a URL with `://` is a
         // parse-edge case); keep only same-host game-page links.
         val results = doc.select("a[href]")
@@ -110,7 +150,22 @@ object NxbrewSource : RomSource {
             // match against the actual title, not the "0" comment link that happens to come first.
             .groupBy({ it.first }, { it.second })
             .map { (href, texts) -> href to texts.maxByOrNull { it.length }.orEmpty() }
-        Log.i(TAG, "NXBrew search \"$title\": ${results.size} game-page candidate(s)")
+        Log.i(TAG, "NXBrew search page \"$title\": ${results.size} game-page candidate(s)")
+        return results
+    }
+
+    // WordPress posts ([{link, title: {rendered}}]) as (page address, title).
+    internal fun parsePosts(body: String): List<Pair<String, String>> =
+        Json.parseToJsonElement(body).jsonArray.mapNotNull { post ->
+            val obj = post.jsonObject
+            val link = obj["link"]?.jsonPrimitive?.contentOrNull?.substringBefore('#')?.substringBefore('?') ?: return@mapNotNull null
+            val title = obj["title"]?.jsonObject?.get("rendered")?.jsonPrimitive?.contentOrNull
+                ?.let { Parser.unescapeEntities(it, false).trim() }
+            if (title.isNullOrBlank() || !link.startsWith(BASE) || !isGamePagePath(link)) null else link to title
+        }
+
+    // Search hits → the game pages worth offering, the right console's real title matches first.
+    internal fun rank(results: List<Pair<String, String>>, title: String, platform: Platform): List<NxbrewGame> {
         val games = results
             .map { (href, resultTitle) ->
                 Triple(href, resultTitle, coverage(resultTitle, title))
@@ -118,7 +173,11 @@ object NxbrewSource : RomSource {
             // Drop clearly-unrelated results, but keep partial matches so the user can still pick if our
             // strict matcher missed the real title (the disambiguation fallback the user asked for).
             .filter { it.third >= 0.5 }
-            .sortedWith(compareByDescending<Triple<String, String, Double>> { consoleOf(it.second) == platform }.thenByDescending { it.third })
+            .sortedWith(
+                compareByDescending<Triple<String, String, Double>> { consoleOf(it.second) == platform && titleCovered(it.second, title) }
+                    .thenByDescending { consoleOf(it.second) == platform }
+                    .thenByDescending { it.third },
+            )
             .take(MAX_GAME_RESULTS)
             .map { (href, resultTitle, _) ->
                 NxbrewGame(
@@ -130,7 +189,7 @@ object NxbrewSource : RomSource {
         if (games.none { it.confident } && games.isNotEmpty()) {
             Log.w(TAG, "No confident title match for \"$title\" among: ${games.take(6).joinToString { "\"${it.title}\"" }}")
         }
-        games
+        return games
     }
 
     // Which Switch a page is for. NXBrew titles name the console without the maker ("… Switch 2 NUP"),
@@ -161,13 +220,33 @@ object NxbrewSource : RomSource {
         if (confident.size == 1) loadFiles(confident.first().pageUrl)
     }
 
+    // The page's post body from NXBrew's WordPress API (seconds), else the page itself (up to a
+    // minute). Throws [NxbrewUnreachable] when neither answered.
     private suspend fun fetchFiles(pageUrl: String): List<NxbrewFile> = withContext(Dispatchers.IO) {
         HosterLinks.ensureLoaded()
-        val doc = fetchDoc(pageUrl) ?: return@withContext emptyList()
+        val doc = postBody(pageUrl) ?: fetchDoc(pageUrl) ?: throw NxbrewUnreachable()
         val files = parseFiles(doc)
         if (files.isEmpty()) Log.w(TAG, "NXBrew page $pageUrl had no recognizable host links")
         else Log.i(TAG, "NXBrew page $pageUrl: ${files.size} link(s) across ${files.map { it.variantLabel }.distinct().size} variant(s); regions=${files.mapNotNull { it.region }.distinct()}")
         files
+    }
+
+    private fun postBody(pageUrl: String): Document? {
+        val slug = pageUrl.removePrefix(BASE).trim('/').takeIf { it.isNotBlank() && '/' !in it } ?: return null
+        val api = "$BASE/wp-json/wp/v2/posts".toHttpUrl().newBuilder()
+            .addQueryParameter("slug", slug)
+            .addQueryParameter("_fields", "content")
+            .build().toString()
+        val body = fetchJson(api) ?: return null
+        return runCatching { postDocument(body, pageUrl) }.getOrNull()
+    }
+
+    // [{content: {rendered}}] → the post body as a document parseFiles reads, or null if there's none.
+    internal fun postDocument(body: String, pageUrl: String): Document? {
+        val html = Json.parseToJsonElement(body).jsonArray.firstOrNull()
+            ?.jsonObject?.get("content")?.jsonObject?.get("rendered")?.jsonPrimitive?.contentOrNull
+            ?.takeIf { it.isNotBlank() } ?: return null
+        return Jsoup.parse("<article>$html</article>", pageUrl)
     }
 
     // NXBrew's download area is a flat run of <p>s: region headers ("Region USA [titleid]"), variant
@@ -344,6 +423,20 @@ object NxbrewSource : RomSource {
         "ii" to 2, "iii" to 3, "iv" to 4, "vi" to 6, "vii" to 7, "viii" to 8,
         "ix" to 9, "xi" to 11, "xii" to 12, "xiii" to 13,
     )
+
+    private fun fetchJson(url: String): String? = runCatching {
+        val request = Request.Builder().url(url).header("Accept", "application/json").build()
+        client.newCall(request).execute().use { resp ->
+            val body = resp.body?.string()
+            if (!resp.isSuccessful || body == null) {
+                Log.w(TAG, "fetch $url -> HTTP ${resp.code}")
+                null
+            } else body
+        }
+    }.getOrElse {
+        Log.w(TAG, "fetch failed: $url", it)
+        null
+    }
 
     private fun fetchDoc(url: String): Document? = runCatching {
         val request = Request.Builder().url(url).header("Accept", "text/html").build()
