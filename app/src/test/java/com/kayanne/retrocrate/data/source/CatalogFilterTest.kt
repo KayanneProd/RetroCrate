@@ -1,8 +1,10 @@
 package com.kayanne.retrocrate.data.source
 
+import com.kayanne.retrocrate.data.source.popularity.WikiStat
 import com.kayanne.retrocrate.domain.model.Game
 import com.kayanne.retrocrate.domain.model.Platform
 import com.kayanne.retrocrate.domain.model.Source
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -24,51 +26,73 @@ class CatalogFilterTest {
         assertFalse(isEnglishRegion("France"))
     }
 
-    private fun switchGame(
-        title: String,
-        publisher: String?,
-        description: String?,
-    ) = Game(
+    private fun switchGame(title: String, publisher: String?, date: Int = 20250101) = Game(
         id = "switch:${title.lowercase()}",
         title = title,
         platform = Platform.SWITCH,
         publisher = publisher,
-        description = description,
+        releaseDate = date,
         sources = listOf(Source("s", "Internet Archive", "World", null, "$title (World).nsp")),
     )
 
+    private fun stat() = WikiStat(views = 100, article = "x")
+
+    // A small eShop: a big label whose games have articles, a mill with many games and none, a
+    // self-published indie with one obscure game, and a spread of mid-size publishers.
+    private val catalog: List<Game> = buildList {
+        repeat(40) { add(switchGame("Label Game $it", "Big Label", 20240101 + it)) }
+        repeat(120) { add(switchGame("Filler $it", "Mill Co.", 20250101 + it)) }
+        add(switchGame("Mill Hit", "Mill Co.", 20250301))
+        add(switchGame("Tiny Cosmonaut", "Some Indie", 20250401))
+        repeat(30) { p -> repeat(3) { add(switchGame("Mid $p-$it", "Mid $p", 20230101 + p)) } }
+    }
+    private val stats: Map<String, WikiStat> = buildMap {
+        catalog.filter { it.publisher == "Big Label" || it.title == "Mill Hit" || it.title.startsWith("Mid ") && it.title.endsWith("-0") }
+            .forEach { put(RomMatcher.normalizeTitle(it.title), stat()) }
+    }
+    private val quality = CatalogQuality.from(catalog, stats)
+
     @Test
-    fun `shovelware - unknown publisher with no real description is hidden`() {
-        val junk = switchGame("Anime Girls Puzzle", publisher = "SmallStudio LLC", description = "A puzzle game.")
-        assertTrue(ShovelwareFilter.isShovelware(junk))
+    fun `a publisher with hundreds of games and almost no articles is a mill`() {
+        assertTrue(quality.isMill("Mill Co."))
+        assertTrue(quality.isShovelware(catalog.first { it.title == "Filler 3" }))
     }
 
     @Test
-    fun `real indie with a genuine description survives even from an unknown publisher`() {
-        val indie = switchGame(
-            "Tiny Cosmonaut",
-            publisher = "Some Indie",
-            description = "A hand-drawn metroidvania about a stranded astronaut exploring a derelict station, " +
-                "with a grappling hook and an evolving map.",
-        )
-        assertFalse(ShovelwareFilter.isShovelware(indie))
+    fun `a mill's game with its own article is not shovelware`() {
+        assertFalse(quality.isShovelware(catalog.first { it.title == "Mill Hit" }))
     }
 
     @Test
-    fun `notable publisher is never shovelware`() {
-        val firstParty = switchGame("Some Game", publisher = "Nintendo", description = null)
-        assertFalse(ShovelwareFilter.isShovelware(firstParty))
+    fun `an obscure indie is never flagged, nor is a label or a mid-size publisher`() {
+        assertFalse(quality.isShovelware(catalog.first { it.title == "Tiny Cosmonaut" }))
+        assertFalse(quality.isMill("Big Label"))
+        assertFalse(quality.isMill("Mid 4"))
+    }
+
+    @Test
+    fun `without the popularity file nothing is hidden`() {
+        val none = CatalogQuality.from(catalog, emptyMap())
+        assertFalse(none.isShovelware(catalog.first { it.title == "Filler 3" }))
+    }
+
+    @Test
+    fun `new arrivals keep indies, skip shovelware and give each publisher one slot`() {
+        val rail = quality.newArrivals(catalog, 10) { it.releaseDate ?: 0 }
+        assertEquals(listOf("Tiny Cosmonaut", "Mill Hit", "Label Game 39"), rail.take(3).map { it.title })
+        assertEquals(rail.size, rail.map { it.publisher }.distinct().size)
+    }
+
+    @Test
+    fun `the binomial tail is a probability`() {
+        assertEquals(1.0, CatalogQuality.binomialLowerTail(5, 5, 0.3), 1e-9)
+        assertEquals(0.7 * 0.7, CatalogQuality.binomialLowerTail(0, 2, 0.3), 1e-9)
+        assertTrue(CatalogQuality.binomialLowerTail(1, 500, 0.2) < 1e-30)
     }
 
     @Test
     fun `retro games are never treated as shovelware`() {
-        val retro = Game(
-            id = "openvgdb:nes:foo",
-            title = "Foo",
-            platform = Platform.NES,
-            publisher = null,
-            description = null,
-        )
-        assertFalse(ShovelwareFilter.isShovelware(retro))
+        val retro = Game(id = "openvgdb:nes:foo", title = "Foo", platform = Platform.NES, publisher = "Mill Co.")
+        assertFalse(quality.isShovelware(retro))
     }
 }

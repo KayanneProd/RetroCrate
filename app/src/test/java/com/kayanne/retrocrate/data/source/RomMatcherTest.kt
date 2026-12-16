@@ -304,4 +304,24 @@ class RomMatcherTest {
         )
         assertEquals("Super Mario Odyssey (World).nsp", match?.filename)
     }
+
+    @Test
+    fun `an item named for the game is the game, an item borrowing its name is not`() {
+        val botw = "The Legend of Zelda: Breath of the Wild"
+        assertTrue(RomMatcher.itemNamesGame("The Legend Of Zelda Breath Of The Wild EUR", botw))
+        assertTrue(RomMatcher.itemNamesGame("The Legend of Zelda Breath of the Wild [NSP] v1.6.0 (Nintendo Switch)", botw))
+        assertFalse(RomMatcher.itemNamesGame("The Legend of Zelda Breath of the Wild Logo", botw))
+        assertFalse(RomMatcher.itemNamesGame("Legend of Zelda Breath of the Wild Soundtrack", botw))
+        assertFalse(RomMatcher.itemNamesGame("The Legend of Zelda: Tears of the Kingdom", botw))
+    }
+
+    @Test
+    fun `a collection names its console, not a longer console name that contains it`() {
+        assertTrue(RomMatcher.titleNamesPlatform("Wii-U (Personal Collection)", Platform.WII_U))
+        assertFalse(RomMatcher.titleNamesPlatform("Wii U: Wii NUS", Platform.WII))
+        assertTrue(RomMatcher.titleNamesPlatform("Nintendo Switch Roms Dumps - NSP/XCI", Platform.SWITCH))
+        assertFalse(RomMatcher.titleNamesPlatform("Game Boy Advance Collection", Platform.GAME_BOY))
+        assertTrue(RomMatcher.titleNamesPlatform("Game Boy Advance Collection", Platform.GAME_BOY_ADVANCE))
+        assertFalse(RomMatcher.titleNamesPlatform("PlayStation 2 Redump", Platform.PS1))
+    }
 }

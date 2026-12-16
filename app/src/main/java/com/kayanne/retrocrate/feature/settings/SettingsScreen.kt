@@ -191,7 +191,7 @@ internal fun SettingsContent(
                     Header("Catalog", "Trim what shows up on Home, in Search and when browsing. Changes apply right away.")
                     Card {
                         ToggleRow("English / USA only", "Hide Japanese, European-language and other regional duplicates.", values.filters.englishOnly, actions.onEnglishOnly)
-                        ToggleRow("Hide shovelware", "Drop low-effort Switch eShop filler from unknown publishers.", values.filters.hideShovelware, actions.onHideShovelware)
+                        ToggleRow("Hide shovelware", "Hide filler from Switch publishers that put out hundreds of games nobody writes about.", values.filters.hideShovelware, actions.onHideShovelware)
                     }
                 }
                 SettingsSection.DEBRID -> {

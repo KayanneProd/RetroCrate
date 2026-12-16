@@ -90,6 +90,7 @@ object NxbrewSource : RomSource {
 
     // A game page's download links: every Base / Update / DLC variant, per host, USA region preferred.
     suspend fun loadFiles(pageUrl: String): List<NxbrewFile> = withContext(Dispatchers.IO) {
+        HosterLinks.ensureLoaded()
         val doc = fetchDoc(pageUrl) ?: return@withContext emptyList()
         val files = parseFiles(doc)
         if (files.isEmpty()) Log.w(TAG, "NXBrew page $pageUrl had no recognizable host links")
@@ -149,7 +150,7 @@ object NxbrewSource : RomSource {
             .sortedWith(
                 compareBy<IndexedFile> { it.file.section.ordinal }
                     .thenBy { it.variantIndex }
-                    .thenBy { if (it.file.host == "1Fichier") 0 else 1 }
+                    .thenByDescending { HosterLinks.supportCount(it.file.host) }
                     .thenBy { it.file.host },
             )
             .map { it.file }

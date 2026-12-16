@@ -7,7 +7,9 @@ import com.kayanne.retrocrate.data.persistence.SettingsStore
 import com.kayanne.retrocrate.data.source.FranchiseBuilder
 import com.kayanne.retrocrate.data.source.RomMatcher
 import com.kayanne.retrocrate.data.source.RomSource
-import com.kayanne.retrocrate.data.source.ShovelwareFilter
+import com.kayanne.retrocrate.data.source.CatalogQuality
+import com.kayanne.retrocrate.data.source.ddl.HosterLinks
+import com.kayanne.retrocrate.data.source.debrid.PublicTrackers
 import com.kayanne.retrocrate.data.source.TitleSearch
 import com.kayanne.retrocrate.data.source.isEnglishRegion
 import com.kayanne.retrocrate.data.source.libretro.LibretroCatalogSource
@@ -89,16 +91,23 @@ object GameCatalogRepository : GameRepository {
     val status: StateFlow<LoadStatus> = _status.asStateFlow()
     val switchSync: StateFlow<SwitchSyncState> = _switchSync.asStateFlow()
 
+    // Which publishers are shovelware mills and which games have their own Wikipedia article,
+    // recomputed whenever the catalog or the weekly popularity file changes (see CatalogQuality).
+    val quality: StateFlow<CatalogQuality> =
+        combine(_catalog, WikipediaPopularity.stats) { games, stats -> CatalogQuality.from(games, stats) }
+            .flowOn(Dispatchers.Default)
+            .stateIn(bgScope, SharingStarted.Eagerly, CatalogQuality.EMPTY)
+
     // The single filtering chokepoint: the catalog with the user's visibility toggles applied
     // (English / USA only, hide shovelware). Every discovery surface (rails, search, collections)
     // reads from here, so the toggles take effect everywhere and live. Eagerly shared so `.value`
     // is always current for synchronous callers (collectionMembers). Detail lookups deliberately
     // use the unfiltered `_catalog` so a directly-opened game never 404s because of a filter.
     val filteredCatalog: StateFlow<List<Game>> =
-        combine(_catalog, SettingsStore.filters) { games, filters ->
+        combine(_catalog, SettingsStore.filters, quality) { games, filters, quality ->
             games.filter { game ->
                 (!filters.englishOnly || isEnglishRegion(game.sources.firstOrNull()?.region)) &&
-                    (!filters.hideShovelware || !ShovelwareFilter.isShovelware(game))
+                    (!filters.hideShovelware || !quality.isShovelware(game))
             }
         }.flowOn(Dispatchers.Default)
             .stateIn(bgScope, SharingStarted.Eagerly, emptyList())
@@ -181,7 +190,11 @@ object GameCatalogRepository : GameRepository {
     }
 
     private fun kickOffBackgroundRefresh() {
-        appContext?.let { context -> bgScope.launch { WikipediaPopularity.refresh(context) } }
+        appContext?.let { context ->
+            bgScope.launch { WikipediaPopularity.refresh(context) }
+            bgScope.launch { HosterLinks.refresh(context) }
+            bgScope.launch { PublicTrackers.refresh(context) }
+        }
         bgScope.launch { refreshExternalReleases() }
         bgScope.launch { refreshLibretroCatalogs() }
     }
@@ -302,11 +315,7 @@ object GameCatalogRepository : GameRepository {
         combine(filteredCatalog, ranked, featuredSeed) { games, ranked, seed ->
             val year = currentYear()
             val withSource = ranked.filter { it.game.sources.isNotEmpty() }
-            val newest = games
-                .filter { it.boxArtUrl != null && it.sources.isNotEmpty() }
-                .filter { it.platform != Platform.SWITCH || TitledbSource.isNewArrivalQuality(it) }
-                .sortedByDescending { it.sortDate() }
-                .take(16)
+            val newest = newArrivalsFrom(games.filter { it.boxArtUrl != null && it.sources.isNotEmpty() }, 16)
             val pools = listOf(
                 PopularRanking.popularNow(withSource, year, 12),
                 PopularRanking.trendingClassics(withSource, year, 12),
@@ -317,19 +326,18 @@ object GameCatalogRepository : GameRepository {
             picked
         }.flowOn(Dispatchers.Default)
 
-    // The full catalog now carries the broad Switch library (so search/collections are complete), so
-    // "New Arrivals" applies the strict quality cut to Switch here — recognizable publisher + real
-    // description — to keep Home's newest rail free of shovelware. Retro platforms pass through (their
-    // "newest" is decades old and never ranks into this rail anyway).
+    // The full catalog carries the whole Switch library (so search and collections are complete), so
+    // "New Arrivals" drops shovelware mills and gives each publisher one slot (CatalogQuality). Retro
+    // platforms pass through (their newest games are decades old and never rank into this rail).
     override fun observeNewArrivals(): Flow<List<Game>> =
-        filteredCatalog.map { newArrivalsFrom(it, RAIL_COUNT) }.flowOn(Dispatchers.Default)
+        combine(filteredCatalog, quality) { games, _ -> newArrivalsFrom(games, RAIL_COUNT) }
+            .flowOn(Dispatchers.Default)
 
     // The single definition of "New Arrivals", shared by the Home rail and the "See all" Browse list
     // so they can never diverge — the rail led with a real game (Wanderstop) while See-all led with
     // shovelware ("Tune My Car") because only the rail applied this quality cut.
     fun newArrivalsFrom(games: List<Game>, limit: Int): List<Game> =
-        games.filter { it.platform != Platform.SWITCH || TitledbSource.isNewArrivalQuality(it) }
-            .newest(limit)
+        quality.value.newArrivals(games, limit) { it.sortDate() }
 
     // Recent games people are looking up this month. Empty (the rail hides) until the first
     // popularity refresh lands — better no rail than a made-up one.
@@ -425,15 +433,6 @@ object GameCatalogRepository : GameRepository {
     // YYYYMMDD when known (titledb), else year×10000, else "oldest". Lets newest-first sort by
     // actual date so a June release beats a January one in the same year.
     private fun Game.sortDate(): Int = releaseDate ?: (releaseYear?.times(10000) ?: Int.MIN_VALUE)
-
-    // Genuinely newest games, by actual release date. No per-platform cap: retro platforms' newest
-    // titles are decades old and aren't "new arrivals", so the rail is just the most recent releases
-    // (which in practice means current Switch games).
-    private fun List<Game>.newest(count: Int): List<Game> =
-        sortedWith(
-            compareByDescending<Game> { it.sortDate() }
-                .thenBy { it.title.lowercase() },
-        ).take(count)
 
     // Round-robins one game from each platform per pass (platform order and within-platform order
     // both seeded) so a sample spans the collection instead of clumping on one platform.

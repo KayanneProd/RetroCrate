@@ -128,6 +128,7 @@ object DebridRomSource : RomSource {
     }
 
     private suspend fun gatherCandidates(query: ResolveQuery): List<TorrentCandidate> {
+        PublicTrackers.ensureLoaded()
         val seen = HashSet<String>()
         val all = mutableListOf<TorrentCandidate>()
         for (indexer in indexers) {

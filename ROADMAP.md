@@ -91,8 +91,18 @@ Each track is a set of small, separately shippable slices.
     (films, characters, series) are dropped.
   - The lookup runs weekly in GitHub Actions (`tools/popularity`, `.github/workflows/popularity.yml`) and publishes
     `popularity.json` on the `data` branch. The app downloads that one file, so the rails show in about a second.
-  - Home now has **Popular now** (the last 3 years) and **Trending classics** (older games).
+  - Home now has **Popular now** (this year and the two before) and **Trending classics** (older games).
   - Featured mixes both with the newest releases and skips games it showed recently.
+- **C0b — No hand-kept lists.** *(Done in 2.2.0-beta.3.)* Every list of names the catalog and sources relied on
+  now comes from data:
+  - Shovelware: a Switch publisher is a mill when hundreds of its games have almost no Wikipedia articles, a
+    statistical test against the whole eShop. Indies with a few games are never flagged. New Arrivals gives each
+    publisher one slot.
+  - Languages, Switch 2 Editions and bundles come from titledb's own fields (language list, shared program id).
+  - Internet Archive collections are found by searching for the console's name. Junk items are rejected because
+    their titles add words that aren't part of the game's name.
+  - File hosts come from Real-Debrid's and Premiumize's published host lists. Torrent trackers come from a daily
+    tested public list plus the indexer site's own trackers.
 - **C1 — Wishlist "now available."** A check you trigger yourself that flags wishlisted games a source can now provide, Steam-style.
 - **C2 — Discovery Queue.** Steam's signature: step through games you haven't seen, weighted toward the platforms and genres
   you own. One button per game: wishlist, skip, or install.

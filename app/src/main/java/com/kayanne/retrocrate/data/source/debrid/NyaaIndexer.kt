@@ -34,7 +34,9 @@ object NyaaIndexer : TorrentIndexer {
         }
 
         runCatching {
-            Jsoup.parse(xml, "", Parser.xmlParser()).select("item").mapNotNull { item ->
+            val items = Jsoup.parse(xml, "", Parser.xmlParser()).select("item")
+            val trackers = siteTrackers(items.firstOrNull()?.selectFirst("guid")?.text())
+            items.mapNotNull { item ->
                 val title = item.selectFirst("title")?.text()?.takeIf { it.isNotBlank() }
                 val hash = item.tag("nyaa:infoHash")
                 if (title == null || hash.isNullOrBlank()) return@mapNotNull null
@@ -43,6 +45,7 @@ object NyaaIndexer : TorrentIndexer {
                     infoHash = hash,
                     sizeBytes = parseSize(item.tag("nyaa:size")),
                     seeders = item.tag("nyaa:seeders")?.toIntOrNull() ?: 0,
+                    trackers = trackers,
                 )
             }
         }.getOrElse {
@@ -50,6 +53,34 @@ object NyaaIndexer : TorrentIndexer {
             emptyList()
         }
     }
+
+    // Nyaa's torrents are seeded on Nyaa's own tracker. Rather than naming it, read the trackers from
+    // the magnet link on one of the result pages, once per session; the site's own page is the
+    // authority on where its swarms live.
+    @Volatile private var cachedTrackers: List<String>? = null
+
+    private fun siteTrackers(viewUrl: String?): List<String> {
+        cachedTrackers?.let { return it }
+        if (viewUrl.isNullOrBlank() || !viewUrl.startsWith(BASE)) return emptyList()
+        val html = runCatching {
+            val request = Request.Builder().url(viewUrl).build()
+            HttpClient.get().newCall(request).execute().use { resp ->
+                if (!resp.isSuccessful) error("HTTP ${resp.code}")
+                resp.body?.string().orEmpty()
+            }
+        }.getOrElse {
+            Log.w(TAG, "couldn't read Nyaa's trackers from $viewUrl", it)
+            return emptyList()
+        }
+        val magnet = Jsoup.parse(html).selectFirst("a[href^=magnet:]")?.attr("href") ?: return emptyList()
+        return trackersIn(magnet).also { if (it.isNotEmpty()) cachedTrackers = it }
+    }
+
+    internal fun trackersIn(magnet: String): List<String> =
+        magnet.substringAfter('?', "").split('&')
+            .filter { it.startsWith("tr=") }
+            .map { java.net.URLDecoder.decode(it.removePrefix("tr="), "UTF-8") }
+            .distinct()
 
     private fun org.jsoup.nodes.Element.tag(name: String): String? =
         getElementsByTag(name).firstOrNull()?.text()?.takeIf { it.isNotBlank() }

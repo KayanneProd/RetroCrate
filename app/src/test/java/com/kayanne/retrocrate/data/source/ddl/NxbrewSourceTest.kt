@@ -3,10 +3,47 @@ package com.kayanne.retrocrate.data.source.ddl
 import org.jsoup.Jsoup
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 
 class NxbrewSourceTest {
+
+    // The hosts come from the debrid services' own lists; MultiUp isn't on either, so its rows drop.
+    @Before
+    fun hosts() {
+        HosterLinks.useForTest(
+            mapOf(
+                "Real-Debrid" to listOf("1fichier.com", "mega.nz", "drive.google.com", "file.al", "drop.download"),
+                "Premiumize" to listOf("1fichier.com", "datanodes.to"),
+            ),
+        )
+    }
+
+    @Test
+    fun `a label names a host when a word or the whole label is the host's name`() {
+        assertEquals("1fichier.com", HosterLinks.domainFor("1Fichier"))
+        assertEquals("mega.nz", HosterLinks.domainFor("MEGA"))
+        assertEquals("drive.google.com", HosterLinks.domainFor("Google Drive"))
+        assertEquals("datanodes.to", HosterLinks.domainFor("Data Nodes"))
+        assertNull(HosterLinks.domainFor("Download"))
+        assertNull(HosterLinks.domainFor("MultiUp"))
+    }
+
+    @Test
+    fun `a captured url is a host only when a service unlocks it`() {
+        assertTrue(HosterLinks.isHosterUrl("https://1fichier.com/?abc"))
+        assertTrue(HosterLinks.isHosterUrl("https://www.mega.nz/file/x"))
+        assertFalse(HosterLinks.isHosterUrl("https://ads.example.com/1fichier.com"))
+        assertFalse(HosterLinks.isHosterUrl("https://multiup.io/x"))
+    }
+
+    @Test
+    fun `hosts more services unlock sort first`() {
+        assertEquals(2, HosterLinks.supportCount("1Fichier"))
+        assertEquals(1, HosterLinks.supportCount("DataNodes"))
+    }
 
     // Mirrors NXBrew's real markup: two regions, each with a base section (host in <strong>, anchor
     // "Download") and update/DLC sections (hosts as comma-separated anchor text). MultiUp is a gateway

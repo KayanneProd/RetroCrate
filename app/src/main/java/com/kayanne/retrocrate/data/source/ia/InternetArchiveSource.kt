@@ -20,6 +20,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.Request
+import java.util.concurrent.ConcurrentHashMap
 
 // Resolves a game to a downloadable ROM on Internet Archive. Public, no auth.
 //
@@ -43,24 +44,39 @@ object InternetArchiveSource : RomSource {
     // open would land a useless archive on disk, so the set is kept in sync with the coordinator.
     private val ARCHIVE_EXTENSIONS = setOf("tar", "gz", "tgz", "zip", "7z", "rar")
 
-    // Curated multi-game IA items that hold many games as one item each. A title search can't surface
-    // these because the item is named for the collection ("Wii-U (Personal Collection)"), not the
-    // game — so we scan their file lists directly and match per-file with RomMatcher. This is the
-    // reliable Wii U path (Vimm's doesn't vault it; its torrents are dead): Wiiu_Arquivista is 54
-    // games as direct .wua files Cemu loads as-is, named "<Title> (US).wua". Switch IA coverage of
-    // base games is thin, so its real path stays debrid (path B); the one item here is a small bonus.
-    // Like VimmsPaths' vault slugs, this is curated source discovery, not a hardcoded game list.
-    private val CURATED_ITEMS: Map<Platform, List<String>> = mapOf(
-        Platform.WII_U to listOf("Wiiu_Arquivista", "wiiu-game-dumps"),
-        Platform.SWITCH to listOf("switch-dump-nsp-xci"),
-    )
+    // Multi-game items (a whole console's set, someone's personal collection) are named for the
+    // console, not the game ("Wii-U (Personal Collection)", "Nintendo Switch Roms Dumps"), so a title
+    // search can't reach them. Find them the way a person would: search IA for the console's name,
+    // most-downloaded first, and match their files one by one with RomMatcher. New collections show
+    // up and dead ones drop out without anyone editing the app. Found once per console per session.
+    private const val COLLECTIONS_PER_PLATFORM = 8
+    private val collectionsByPlatform = ConcurrentHashMap<Platform, List<String>>()
+    // Collection file lists are big (thousands of files); keep them for the session once read.
+    private val collectionFiles = ConcurrentHashMap<String, List<IaFile>>()
+
+    private fun collectionsFor(platform: Platform): List<String> {
+        collectionsByPlatform[platform]?.let { return it }
+        val q = "mediatype:(software OR data) AND title:(${quote(platform.displayName)})"
+        val found = fetchDocs(q, sortByDownloads = true)
+            .filter { doc -> doc.title != null && RomMatcher.titleNamesPlatform(doc.title, platform) }
+            .take(COLLECTIONS_PER_PLATFORM)
+            .map { it.identifier }
+        // Don't remember a failed lookup as "no collections".
+        if (found.isNotEmpty()) collectionsByPlatform[platform] = found
+        return found
+    }
+
+    private fun collectionFilesOf(identifier: String): List<IaFile> =
+        collectionFiles[identifier] ?: metadataFiles(identifier).also {
+            if (it.isNotEmpty()) collectionFiles[identifier] = it
+        }
 
     override suspend fun resolve(query: ResolveQuery): ResolvedDownload? = withContext(Dispatchers.IO) {
-        // Strategy 0: curated multi-game items (e.g. the 54-game Wii U .wua collection) that a title
-        // search can't reach because the item is named for the collection, not the game. Scan their
-        // files and take a confident, platform-correct match — the strongest signal we have for Wii U.
-        for (identifier in CURATED_ITEMS[query.platform].orEmpty()) {
-            val files = metadataFiles(identifier)
+        // Strategy 0: multi-game collections for this console that a title search can't reach
+        // because they're named for the collection, not the game. Scan their files and take a
+        // confident, platform-correct match.
+        for (identifier in collectionsFor(query.platform)) {
+            val files = collectionFilesOf(identifier)
             if (files.isEmpty()) continue
             RomMatcher.bestMatch(
                 title = query.title,
@@ -77,7 +93,7 @@ object InternetArchiveSource : RomSource {
             resolveByTitleId(tid)?.let { return@withContext it }
         }
 
-        val docs = search(query).filterNot { isJunkItem(it) }.take(12)
+        val docs = search(query).take(12)
         if (docs.isEmpty()) {
             Log.w(TAG, "No IA search results for \"${query.title}\"")
             return@withContext null
@@ -102,10 +118,11 @@ object InternetArchiveSource : RomSource {
                 ?.let { return@withContext download(doc.identifier, it.filename, it.sizeBytes) }
         }
 
-        // Strategy 2: the item's *title* clearly matches — take its main payload (how big disc/Switch
-        // dumps live on IA, packaged as one archive per item). pickPayload still enforces platform.
+        // Strategy 2: the item's *title* names exactly this game — take its main payload (how big
+        // disc/Switch dumps live on IA, packaged as one archive per item). An item that only borrows
+        // the name (a logo print, a soundtrack) fails itemNamesGame. pickPayload enforces platform.
         for (doc in docs) {
-            if (doc.title == null || !RomMatcher.titlesMatch(doc.title, query.title)) continue
+            if (doc.title == null || !RomMatcher.itemNamesGame(doc.title, query.title)) continue
             val files = filesFor(doc)
             if (files.isEmpty()) continue
             pickPayload(files, query.platform)?.let {
@@ -144,11 +161,10 @@ object InternetArchiveSource : RomSource {
             }
         }
 
-        // Curated items hold many unrelated games, so (unlike a search hit, where the item already
-        // matched the game) only surface files whose title matches the request.
-        fun addMatchingFrom(identifier: String) {
-            val files = metadataFiles(identifier).filterNot { isSidecar(it.name) }
-            for (f in files) {
+        // Collections hold many unrelated games, and a search hit whose title doesn't name the game
+        // may be one too, so from those only surface files whose name matches the request.
+        fun addMatchingFrom(identifier: String, files: List<IaFile>) {
+            for (f in files.filterNot { isSidecar(it.name) }) {
                 if (out.size >= MAX_CANDIDATES) break
                 val ext = extensionOf(f.name)
                 if (ext !in platformExts && ext !in ARCHIVE_EXTENSIONS) continue
@@ -173,7 +189,7 @@ object InternetArchiveSource : RomSource {
                 )
             }
         }
-        for (identifier in CURATED_ITEMS[query.platform].orEmpty()) addMatchingFrom(identifier)
+        for (identifier in collectionsFor(query.platform)) addMatchingFrom(identifier, collectionFilesOf(identifier))
 
         // Switch dumps are catalogued by Title ID, so list those items too.
         query.titleId?.takeIf { it.isNotBlank() }?.let { tid ->
@@ -183,9 +199,13 @@ object InternetArchiveSource : RomSource {
                 addFrom(doc.identifier, doc.title)
             }
         }
-        for (doc in search(query).filterNot { isJunkItem(it) }.take(8)) {
+        for (doc in search(query).take(8)) {
             if (out.size >= MAX_CANDIDATES) break
-            addFrom(doc.identifier, doc.title)
+            if (doc.title != null && RomMatcher.itemNamesGame(doc.title, query.title)) {
+                addFrom(doc.identifier, doc.title)
+            } else {
+                addMatchingFrom(doc.identifier, metadataFiles(doc.identifier))
+            }
         }
 
         out.distinctBy { it.label }
@@ -247,24 +267,6 @@ object InternetArchiveSource : RomSource {
         return extensionOf(name) in setOf("md5", "sha1", "xml", "sqlite", "torrent")
     }
 
-    // Internet Archive search for a game title is full of non-game items that merely mention it:
-    // Thingiverse 3D prints, Garry's Mod addons, wikis, soundtracks, amiibo/figure scans, fan mods.
-    // Drop them so item-title-trust can't grab, say, a "Breath of the Wild Logo" .stl.
-    private val JUNK_ID_PREFIXES = listOf("thingiverse-", "gmod_", "miraheze-", "wiki-")
-    private val JUNK_TITLE_WORDS = setOf(
-        "logo", "amiibo", "soundtrack", "ost", "lithophane", "papercraft", "keychain", "figure",
-        "figurine", "cosplay", "plush", "wallpaper", "ringtone", "sticker", "decal", "stencil",
-        "bookmark", "magnet", "cursor", "wiki", "tas", "speedrun", "trailer", "unboxing", "review",
-        "walkthrough", "guide", "manual", "scan", "papercraft", "diorama", "statue", "pendant",
-    )
-
-    private fun isJunkItem(doc: IaSearchDoc): Boolean {
-        if (JUNK_ID_PREFIXES.any { doc.identifier.startsWith(it, ignoreCase = true) }) return true
-        val title = doc.title?.lowercase() ?: return false
-        val words = title.split(Regex("[^a-z0-9]+")).toSet()
-        return words.any { it in JUNK_TITLE_WORDS }
-    }
-
     // Finds the IA item whose title/identifier carries the Switch Title ID and returns its main
     // payload (the dump, usually a .zip/.nsp). Title-ID match is unambiguous, so we trust the
     // archive and let ArchiveExtractor pull the .nsp out of it.
@@ -308,13 +310,14 @@ object InternetArchiveSource : RomSource {
         return fetchDocs(q)
     }
 
-    private fun fetchDocs(q: String): List<IaSearchDoc> {
+    private fun fetchDocs(q: String, sortByDownloads: Boolean = false): List<IaSearchDoc> {
         val url = "https://archive.org/advancedsearch.php".toHttpUrl().newBuilder()
             .addQueryParameter("q", q)
             .addQueryParameter("fl[]", "identifier")
             .addQueryParameter("fl[]", "title")
             .addQueryParameter("rows", "25")
             .addQueryParameter("output", "json")
+            .apply { if (sortByDownloads) addQueryParameter("sort[]", "downloads desc") }
             .build()
         val request = Request.Builder().url(url).header("Accept", "application/json").build()
         return runCatching {

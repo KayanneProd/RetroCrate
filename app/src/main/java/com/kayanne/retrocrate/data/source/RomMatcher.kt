@@ -127,6 +127,49 @@ object RomMatcher {
         return jaccard(na.split(' ').toSet(), nb.split(' ').toSet()) >= MATCH_THRESHOLD
     }
 
+    // True when an archive item's title names exactly this game. Once its bracketed tags, console
+    // names, file formats, regions and version numbers are set aside, every word left must be one of
+    // the game's own words. "Breath of the Wild Logo" leaves "logo", so a 3D print, soundtrack or
+    // mod that borrows a game's name is not taken for the game, without keeping a list of such words.
+    fun itemNamesGame(itemTitle: String, gameTitle: String): Boolean {
+        val gameWords = normalizeTitle(stripParentheticals(gameTitle)).split(' ').toSet()
+        val itemWords = normalizeTitle(stripParentheticals(itemTitle).replace(VERSION, " "))
+            .split(' ').filter { it.isNotBlank() }
+        if (!itemWords.filter { it !in gameWords }.all { isTagWord(it) }) return false
+        // What's left is the game's own words; it must still be the whole game, not a fragment.
+        return titlesMatch(itemWords.filter { it in gameWords }.joinToString(" "), gameTitle)
+    }
+
+    // True when a title names this console and not a longer console name that contains it: "Wii U"
+    // items aren't Wii collections, "PlayStation 2" items aren't PlayStation ones. Derived from the
+    // Platform names, so a new platform needs nothing here.
+    fun titleNamesPlatform(title: String, platform: Platform): Boolean {
+        val t = " ${normalizeTitle(title)} "
+        val own = " ${normalizeTitle(platform.displayName)} "
+        if (own !in t) return false
+        return Platform.entries.asSequence()
+            .map { " ${normalizeTitle(it.displayName)} " }
+            .filter { it != own && own in it }
+            .none { it in t }
+    }
+
+    private fun isTagWord(word: String): Boolean =
+        word in TAG_WORDS || YEAR.matches(word)
+
+    // Words an item title adds around a game's name that say how it's packaged, not what it is:
+    // console names (from Platform), file formats (from ROM_EXTENSIONS) and dump/region vocabulary.
+    private val TAG_WORDS: Set<String> by lazy {
+        Platform.entries.flatMap { normalizeTitle(it.displayName).split(' ') }.toSet() +
+            ROM_EXTENSIONS + DUMP_WORDS
+    }
+    private val DUMP_WORDS = setOf(
+        "rom", "roms", "dump", "dumps", "usa", "us", "eur", "eu", "europe", "jpn", "jp", "japan",
+        "world", "pal", "ntsc", "en", "multi",
+    )
+    // "v1.6", "1.0.2", "v3": a dump's version, taken out before the title is split into words.
+    private val VERSION = Regex("(?i)\\bv\\d+(\\.\\d+)*\\b|\\b\\d+(\\.\\d+)+\\b")
+    private val YEAR = Regex("(19|20)\\d\\d")
+
     // Picks the single best file for the requested game on the requested platform, or null if
     // nothing clears the bar.
     // 1. Exact No-Intro/Redump filename match always wins (can't be the wrong game).
