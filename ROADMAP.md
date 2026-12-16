@@ -52,7 +52,7 @@ launcher (ES-DE, the Thor's frontend) picks them up. Ideas that turn it into a l
 - **Vimm's needs you for every download.** Auto skips it; each pick shows the check page.
 - **The in-app web pages (Vimm's, NXBrew) need the touchscreen.** The D-pad can't reach the check box or the ad page.
 - **No integrity check** against No-Intro/Redump hashes.
-- **No multi-part joining** (NXBrew `Part1`/`Part2`, `.001/.002`).
+- **Each part of a split NXBrew game has its own ad page,** so a 3-part game means three taps through ads (chained, one after another).
 - **Cold start cost:** about 200 MB of churn building the catalog in memory.
 - **Source changes are invisible** until a download fails.
 - **Updating the app is manual:** you install each APK by hand.
@@ -69,8 +69,9 @@ Each track is a set of small, separately shippable slices.
   **pause/resume** in Downloads.
 - **A2 — Integrity check.** Partly done: truncated `.nsp` files are rejected, as is any transfer shorter than its declared
   size. Still to do: check CRC/MD5 against No-Intro/Redump where the source or OpenVGDB has it, and show a "Verified" badge.
-- **A3 — Multi-part joining.** Put `Part1`/`Part2` and `.001/.002` sets back together before extraction. This unlocks big
-  Switch releases that can't finish today.
+- **A3 — Multi-part joining.** ✅ Done in 2.2.0-beta.4. NXBrew `Part1`/`Part2` rows, `.partN.rar`, `.rar`+`.r00`, and
+  `.001/.002` sets (archive or raw split) from NXBrew, debrid and Internet Archive download as one item under one progress
+  bar, extract or join into the game, and the parts are deleted.
 - **A4 — Switch: complete in one go.** The groundwork is in (extras download alongside, into `Updates/` and `DLC/`). Next:
   1. After the base game, offer "Also get the latest update and DLC?" in one step.
   2. Use titledb's version data for an **"Update available" badge** when a newer update than the one on the device exists.

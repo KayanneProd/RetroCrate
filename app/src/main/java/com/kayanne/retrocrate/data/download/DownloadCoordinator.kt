@@ -29,6 +29,10 @@ import okhttp3.Call
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import net.sf.sevenzipjbinding.ExtractOperationResult
+import net.sf.sevenzipjbinding.IInArchive
+import com.kayanne.retrocrate.data.source.ResolvedDownload
+import com.kayanne.retrocrate.data.source.RomMatcher
+import com.kayanne.retrocrate.data.source.ArchiveVolumes
 import net.sf.sevenzipjbinding.IInStream
 import net.sf.sevenzipjbinding.ISeekableStream
 import net.sf.sevenzipjbinding.SevenZip
@@ -127,13 +131,23 @@ object DownloadCoordinator {
         context: Context,
         subfolder: String? = null,
         extraLabel: String? = null,
-    ) = start(game, context, candidate = null, hosterLink = hosterUrl, subfolder = subfolder, extraLabel = extraLabel)
+    ) = startDownloadFromLinks(game, listOf(hosterUrl), context, subfolder, extraLabel)
+
+    // A download made of several links: a big game split into volumes (Part1, Part2, …). Every link is
+    // unlocked and downloaded, and the set is opened as one archive, so the player gets one game.
+    fun startDownloadFromLinks(
+        game: Game,
+        hosterUrls: List<String>,
+        context: Context,
+        subfolder: String? = null,
+        extraLabel: String? = null,
+    ) = start(game, context, candidate = null, hosterLinks = hosterUrls, subfolder = subfolder, extraLabel = extraLabel)
 
     private fun start(
         original: Game,
         context: Context,
         candidate: DownloadCandidate?,
-        hosterLink: String? = null,
+        hosterLinks: List<String> = emptyList(),
         subfolder: String? = null,
         extraLabel: String? = null,
     ) {
@@ -157,7 +171,7 @@ object DownloadCoordinator {
         DownloadService.start(appContext)
         val job = scope.launch {
             try {
-                queue.run(game.id) { runDownload(game, appContext, candidate, hosterLink, subfolder) }
+                queue.run(game.id) { runDownload(game, appContext, candidate, hosterLinks, subfolder) }
             } catch (t: Throwable) {
                 if (game.id in cancelling) {
                     Log.i(TAG, "Download stopped for ${game.title}")
@@ -186,9 +200,10 @@ object DownloadCoordinator {
         game: Game,
         context: Context,
         candidate: DownloadCandidate?,
-        hosterLink: String?,
+        hosterLinks: List<String>,
         subfolder: String? = null,
     ) {
+        val hosterLink = hosterLinks.firstOrNull()
         val storageUriString = SettingsStore.folderFor(game.platform)
         if (storageUriString.isNullOrBlank()) {
             update(
@@ -229,8 +244,9 @@ object DownloadCoordinator {
         )
 
         var resolved = when {
-            // DDL: unlock the captured file-host link via the user's debrid service.
-            hosterLink != null -> DebridRomSource.unlockHosterLink(hosterLink)
+            // DDL: unlock the captured file-host link(s) via the user's debrid service. Several links
+            // are the volumes of one split game; all of them must unlock.
+            hosterLink != null -> unlockAll(hosterLinks)
             // Manual pick: resolve exactly what the user chose. No chain, no fallback — if it doesn't
             // resolve, tell them, so they can pick another option.
             candidate != null -> runCatching { candidate.resolve() }.getOrNull()
@@ -262,6 +278,14 @@ object DownloadCoordinator {
             return
         }
         Log.i(TAG, "Downloading ${game.title} from ${resolved.siteName}: ${resolved.downloadUrl}")
+
+        // A multi-volume set (a big game split for its file host): fetch every volume, then open them
+        // together. The player sees one download with one progress bar.
+        val volumes = listOf(resolved) + resolved.moreVolumes
+        if (volumes.size > 1) {
+            downloadVolumeSet(game, context, tree, volumes)
+            return
+        }
 
         update(game.id, DownloadState.InProgress(bytesDone = 0, bytesTotal = null))
 
@@ -487,8 +511,8 @@ object DownloadCoordinator {
     // very large LZMA dictionary (Vimm's ships 3DS/DS/disc games as .7z with a 256 MB dictionary) that
     // the native engine holds in native memory — the pure-Java XZ decoder allocated it on the ~256 MB
     // app heap and threw OutOfMemoryError, so every Vimm's .7z game failed. The native engine is also
-    // the only thing that reads RAR5 (modern Switch/Wii U releases). Single-volume only: a multi-part
-    // set needs every volume present, which we don't download, so it fails honestly.
+    // the only thing that reads RAR5 (modern Switch/Wii U releases). Multi-volume sets go through
+    // downloadVolumeSet instead, which fetches every volume first.
     private suspend fun extractNativeArchive(
         game: Game,
         context: Context,
@@ -512,66 +536,7 @@ object DownloadCoordinator {
                 val channel = FileInputStream(pfd.fileDescriptor).channel
                 val archive = SevenZip.openInArchive(null, ChannelInStream(channel))
                 try {
-                    val items = archive.simpleInterface.archiveItems
-                    if (multiFile &&
-                        ArchiveExtractor.needsSetFolder(items.mapNotNull { if (it.isFolder) null else it.path })
-                    ) {
-                        succeeded = extractNativeSet(game, context, tree, folderName(archiveName), total, items)
-                        return
-                    }
-                    val item = items.firstOrNull {
-                        val p = it.path
-                        !it.isFolder && p != null && ArchiveExtractor.isRomEntry(p)
-                    } ?: run {
-                        update(game.id, DownloadState.Failed("Couldn't find a ROM inside $archiveName."))
-                        return
-                    }
-                    val romName = ArchiveExtractor.romName(item.path)
-                    _info.update { it + (game.id to DownloadInfo(romName, total)) }
-                    tree.findFile(romName)?.delete()
-                    val outFile = tree.createFile(mimeFor(romName), romName) ?: run {
-                        update(game.id, DownloadState.Failed("Couldn't create $romName in the chosen folder."))
-                        return
-                    }
-                    var written = 0L
-                    val extracted = context.contentResolver.openOutputStream(outFile.uri)?.use { out ->
-                        item.extractSlow { data -> written += data.size; out.write(data); data.size } == ExtractOperationResult.OK
-                    }
-                    if (extracted != true) {
-                        outFile.delete()
-                        update(game.id, DownloadState.Failed("Couldn't extract $romName from $archiveName (corrupt, or a multi-part archive)."))
-                        return
-                    }
-                    // If the engine reports OK but wrote fewer bytes than the archive declares, the source
-                    // archive was truncated — writing that half-file would boot to "no bootable game".
-                    val declared = runCatching { item.size }.getOrNull()
-                    Log.i(TAG, "Extracted $romName: wrote $written bytes (archive declares ${declared ?: "?"})")
-                    if (declared != null && written < declared) {
-                        outFile.delete()
-                        update(
-                            game.id,
-                            DownloadState.Failed(
-                                "Download was incomplete — the archive was truncated ($written of $declared bytes). " +
-                                    "Try again, or pick another host/source.",
-                            ),
-                        )
-                        return
-                    }
-                    if (!verifyRom(game, context, outFile, romName)) return
-                    succeeded = true
-                    update(game.id, DownloadState.Completed(outFile.uri.toString()))
-                    DownloadHistoryStore.add(
-                        context,
-                        DownloadHistoryStore.Entry(
-                            gameId = game.id,
-                            title = game.title,
-                            platform = game.platform.name,
-                            filename = romName,
-                            sizeBytes = total,
-                            completedAt = System.currentTimeMillis(),
-                        ),
-                    )
-                    Log.i(TAG, "Extracted ${game.title} from ${archiveName.substringAfterLast('.')} -> ${outFile.uri} ($romName)")
+                    succeeded = extractOpenedArchive(game, context, tree, archive, archiveName, total, multiFile)
                     return
                 } finally {
                     archive.close()
@@ -583,8 +548,8 @@ object DownloadCoordinator {
             update(
                 game.id,
                 DownloadState.Failed(
-                    "Couldn't open $archiveName — it may be a multi-part archive (only single-part is " +
-                        "supported) or corrupt.",
+                    "Couldn't open $archiveName. It may be corrupt, or one volume of a split set; " +
+                        "try another host or source.",
                 ),
             )
         } finally {
@@ -597,6 +562,286 @@ object DownloadCoordinator {
                 keepArchiveForManualExtraction(game, tree, tmpDoc, archiveName)
             }
         }
+    }
+
+    // Pulls the game out of an archive the native engine has open (one file, a disc set, or a
+    // multi-volume set opened as one). True when the game landed; false after reporting the failure.
+    private suspend fun extractOpenedArchive(
+        game: Game,
+        context: Context,
+        tree: DocumentFile,
+        archive: IInArchive,
+        archiveName: String,
+        total: Long?,
+        multiFile: Boolean,
+    ): Boolean {
+        val items = archive.simpleInterface.archiveItems
+        if (multiFile &&
+            ArchiveExtractor.needsSetFolder(items.mapNotNull { if (it.isFolder) null else it.path })
+        ) {
+            return extractNativeSet(game, context, tree, folderName(archiveName), total, items)
+        }
+        val item = items.firstOrNull {
+            val p = it.path
+            !it.isFolder && p != null && ArchiveExtractor.isRomEntry(p)
+        } ?: run {
+            update(game.id, DownloadState.Failed("Couldn't find a ROM inside $archiveName."))
+            return false
+        }
+        val romName = ArchiveExtractor.romName(item.path)
+        _info.update { it + (game.id to DownloadInfo(romName, total)) }
+        tree.findFile(romName)?.delete()
+        val outFile = tree.createFile(mimeFor(romName), romName) ?: run {
+            update(game.id, DownloadState.Failed("Couldn't create $romName in the chosen folder."))
+            return false
+        }
+        var written = 0L
+        val extracted = context.contentResolver.openOutputStream(outFile.uri)?.use { out ->
+            item.extractSlow { data -> written += data.size; out.write(data); data.size } == ExtractOperationResult.OK
+        }
+        if (extracted != true) {
+            outFile.delete()
+            update(game.id, DownloadState.Failed("Couldn't extract $romName from $archiveName. The archive may be corrupt; try another host or source."))
+            return false
+        }
+        // If the engine reports OK but wrote fewer bytes than the archive declares, the source
+        // archive was truncated — writing that half-file would boot to "no bootable game".
+        val declared = runCatching { item.size }.getOrNull()
+        Log.i(TAG, "Extracted $romName: wrote $written bytes (archive declares ${declared ?: "?"})")
+        if (declared != null && written < declared) {
+            outFile.delete()
+            update(
+                game.id,
+                DownloadState.Failed(
+                    "Download was incomplete — the archive was truncated ($written of $declared bytes). " +
+                        "Try again, or pick another host/source.",
+                ),
+            )
+            return false
+        }
+        if (!verifyRom(game, context, outFile, romName)) return false
+        update(game.id, DownloadState.Completed(outFile.uri.toString()))
+        DownloadHistoryStore.add(
+            context,
+            DownloadHistoryStore.Entry(
+                gameId = game.id,
+                title = game.title,
+                platform = game.platform.name,
+                filename = romName,
+                sizeBytes = total,
+                completedAt = System.currentTimeMillis(),
+            ),
+        )
+        Log.i(TAG, "Extracted ${game.title} from ${archiveName.substringAfterLast('.')} -> ${outFile.uri} ($romName)")
+        return true
+    }
+
+    // ---- Multi-volume sets ----------------------------------------------------------------------
+
+    // Unlocks every link of a split download. A set missing a volume can't be opened, so one failure
+    // fails the whole unlock (reported by the caller as a debrid unlock failure).
+    private suspend fun unlockAll(links: List<String>): ResolvedDownload? {
+        val unlocked = links.map { DebridRomSource.unlockHosterLink(it) ?: return null }
+        return unlocked.first().copy(moreVolumes = unlocked.drop(1))
+    }
+
+    // Downloads every volume of a split archive to temp files beside the final game (same volume, so
+    // there's room), with one progress bar across them all, then opens the set as one archive and
+    // extracts the game. The volumes are removed afterwards; if extraction fails they're kept under
+    // their real names so the player can extract them by hand.
+    private suspend fun downloadVolumeSet(game: Game, context: Context, tree: DocumentFile, volumes: List<ResolvedDownload>) {
+        val sizes = volumes.mapNotNull { it.sizeBytes }
+        val total: Long? = if (sizes.size == volumes.size) sizes.sum() else null
+        sweepTemps(tree)
+        val buffered = ArrayList<Pair<String, DocumentFile>>()
+        var succeeded = false
+        try {
+            var doneBefore = 0L
+            for (volume in volumes) {
+                val fetched = fetchVolume(game, context, tree, volume, doneBefore, total) ?: return
+                buffered += fetched.first to fetched.second
+                doneBefore += fetched.third
+            }
+            update(game.id, DownloadState.Preparing("Extracting…"))
+            succeeded = openVolumeSet(game, context, tree, buffered, total ?: doneBefore)
+        } catch (t: Throwable) {
+            if (game.id in cancelling) throw t
+            Log.w(TAG, "Multi-volume extraction failed for ${game.title}", t)
+            update(game.id, DownloadState.Failed("Couldn't open ${game.title}'s download. It may be corrupt; try another host or source."))
+        } finally {
+            val complete = buffered.size == volumes.size
+            if (succeeded || game.id in cancelling || !complete) {
+                buffered.forEach { (_, doc) -> runCatching { doc.delete() } }
+            } else {
+                // Keep the whole set under its real names; the message names the first volume, the
+                // one an archiver opens.
+                buffered.drop(1).forEach { (name, doc) ->
+                    runCatching { tree.findFile(safeName(name))?.delete() }
+                    if (!runCatching { doc.renameTo(safeName(name)) }.getOrDefault(false)) doc.delete()
+                }
+                buffered.firstOrNull()?.let { (name, doc) -> keepArchiveForManualExtraction(game, tree, doc, name) }
+            }
+        }
+    }
+
+    private fun sweepTemps(tree: DocumentFile) {
+        tree.listFiles().forEach { f -> if (f.name?.startsWith("rc_tmp_") == true) runCatching { f.delete() } }
+    }
+
+    // One volume to a temp file. Returns (real name, temp file, bytes) or null after reporting failure.
+    private fun fetchVolume(
+        game: Game,
+        context: Context,
+        tree: DocumentFile,
+        volume: ResolvedDownload,
+        doneBefore: Long,
+        total: Long?,
+    ): Triple<String, DocumentFile, Long>? {
+        val request = Request.Builder()
+            .url(volume.downloadUrl)
+            .header("Accept", "*/*")
+            .apply { volume.headers.forEach { (name, value) -> header(name, value) } }
+            .build()
+        val call = downloadClient.newCall(request)
+        calls[game.id] = call
+        call.execute().use { response ->
+            if (!response.isSuccessful) {
+                update(game.id, DownloadState.Failed("HTTP ${response.code} from ${volume.siteName}"))
+                return null
+            }
+            val body = response.body
+            if (response.header("Content-Type").orEmpty().contains("html", ignoreCase = true)) {
+                update(game.id, DownloadState.Failed("${volume.siteName} returned a web page, not the file. Try another source."))
+                return null
+            }
+            val expected = body.contentLength().takeIf { it > 0 } ?: volume.sizeBytes
+            val name = filenameFromContentDisposition(response.header("Content-Disposition")) ?: volume.filename
+            val validator = response.header("ETag")?.takeUnless { it.startsWith("W/") } ?: response.header("Last-Modified")
+            val counting = CountingInputStream(
+                ResumingInputStream(
+                    initial = body.byteStream(),
+                    isCancelled = { game.id in cancelling },
+                    waitBeforeRetry = { attempt -> waitToReconnect(context, game.id, attempt) },
+                    onResumed = { offset -> Log.i(TAG, "Resumed $name at $offset bytes") },
+                    reopen = { offset -> reopenAt(game.id, request, offset, validator) },
+                ),
+            )
+            val doc = tree.createFile("application/octet-stream", "rc_tmp_" + safeName(name)) ?: run {
+                update(game.id, DownloadState.Failed("Couldn't create a temp file in the chosen folder."))
+                return null
+            }
+            val sink = context.contentResolver.openOutputStream(doc.uri) ?: run {
+                doc.delete()
+                update(game.id, DownloadState.Failed("Couldn't open output stream"))
+                return null
+            }
+            try {
+                sink.use { out ->
+                    val buf = ByteArray(64 * 1024)
+                    var lastReported = 0L
+                    while (true) {
+                        val n = counting.read(buf)
+                        if (n == -1) break
+                        out.write(buf, 0, n)
+                        if (counting.count - lastReported >= 262_144L) {
+                            update(game.id, DownloadState.InProgress(doneBefore + counting.count, total))
+                            lastReported = counting.count
+                        }
+                    }
+                }
+            } catch (t: Throwable) {
+                doc.delete()
+                throw t
+            }
+            Log.i(TAG, "Buffered volume $name: ${counting.count} bytes (expected ${expected ?: "?"})")
+            if (expected != null && counting.count < expected) {
+                doc.delete()
+                update(game.id, DownloadState.Failed("Download was incomplete (${counting.count} of $expected bytes). Try again, or pick another source."))
+                return null
+            }
+            return Triple(name, doc, counting.count)
+        }
+    }
+
+    // Opens the downloaded volumes as one archive and extracts the game. RAR volumes are handed to the
+    // engine one by one as it asks for them by name; a byte split (.001, .002) is read as one joined
+    // stream, which is either an archive (.7z.001) or the game file itself (.nsp.001).
+    private suspend fun openVolumeSet(
+        game: Game,
+        context: Context,
+        tree: DocumentFile,
+        volumes: List<Pair<String, DocumentFile>>,
+        total: Long,
+    ): Boolean {
+        val names = ArchiveVolumes.ordered(volumes.map { it.first })
+        val byName = volumes.associate { it.first.lowercase() to it.second }
+        val open = ArrayList<android.os.ParcelFileDescriptor>()
+        fun channelOf(doc: DocumentFile): FileChannel {
+            val pfd = context.contentResolver.openFileDescriptor(doc.uri, "r") ?: throw IOException("Couldn't read ${doc.name}")
+            open += pfd
+            return FileInputStream(pfd.fileDescriptor).channel
+        }
+        val multiFile = isDiscBased(game.platform)
+        try {
+            return when (val opened = VolumeSet.open(names) { name -> byName[name.lowercase()]?.let(::channelOf) }) {
+                is VolumeSet.Opened.Archive -> try {
+                    extractOpenedArchive(game, context, tree, opened.archive, opened.name, total, multiFile)
+                } finally {
+                    opened.archive.close()
+                }
+                is VolumeSet.Opened.Joined -> writeJoined(game, context, tree, opened.name, opened.channels, total)
+            }
+        } finally {
+            open.forEach { runCatching { it.close() } }
+        }
+    }
+
+    // A byte split of the game file itself: write the pieces back to back as the file.
+    private suspend fun writeJoined(
+        game: Game,
+        context: Context,
+        tree: DocumentFile,
+        name: String,
+        channels: List<FileChannel>,
+        total: Long,
+    ): Boolean {
+        val romName = safeName(name)
+        if (!RomMatcher.hasRomExtension(romName)) {
+            update(game.id, DownloadState.Failed("Couldn't find a ROM inside $romName."))
+            return false
+        }
+        tree.findFile(romName)?.delete()
+        val outFile = tree.createFile(mimeFor(romName), romName) ?: run {
+            update(game.id, DownloadState.Failed("Couldn't create $romName in the chosen folder."))
+            return false
+        }
+        _info.update { it + (game.id to DownloadInfo(romName, total)) }
+        val ok = runCatching {
+            context.contentResolver.openOutputStream(outFile.uri)!!.use { out ->
+                val buf = ByteBuffer.allocate(256 * 1024)
+                for (channel in channels) {
+                    channel.position(0)
+                    while (true) {
+                        buf.clear()
+                        if (channel.read(buf) < 0) break
+                        out.write(buf.array(), 0, buf.position())
+                    }
+                }
+            }
+        }.isSuccess
+        if (!ok) {
+            outFile.delete()
+            update(game.id, DownloadState.Failed("Couldn't write $romName."))
+            return false
+        }
+        if (!verifyRom(game, context, outFile, romName)) return false
+        update(game.id, DownloadState.Completed(outFile.uri.toString()))
+        DownloadHistoryStore.add(
+            context,
+            DownloadHistoryStore.Entry(game.id, game.title, game.platform.name, romName, total, System.currentTimeMillis()),
+        )
+        Log.i(TAG, "Joined ${channels.size} pieces of ${game.title} -> $romName")
+        return true
     }
 
     // Renames the fully-downloaded temp archive to its real name (so the rc_tmp_ sweep won't reap it)

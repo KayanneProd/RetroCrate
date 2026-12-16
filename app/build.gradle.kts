@@ -26,9 +26,9 @@ android {
         applicationId = "com.kayanne.retrocrate"
         minSdk = 24
         targetSdk = 36
-        versionCode = 16
+        versionCode = 17
         // The release workflow appends "-nightly.<run>+<sha>" to nightly builds.
-        versionName = "2.2.0-beta.3" + (System.getenv("RC_VERSION_SUFFIX") ?: "")
+        versionName = "2.2.0-beta.4" + (System.getenv("RC_VERSION_SUFFIX") ?: "")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -136,6 +136,7 @@ dependencies {
 
     // Test
     testImplementation(libs.junit)
+    testImplementation(libs.sevenzipjbinding.desktop) // native 7-Zip for the JVM, to test multi-volume sets
     testImplementation(libs.robolectric)
     testImplementation(libs.roborazzi)
     testImplementation(libs.roborazzi.compose)

@@ -265,7 +265,7 @@ class GameDetailViewModel(
         // Updates and DLC are always extras: they never take the game's own slot.
         val label = nxbrewLabel(file)
         pendingExtraLabel = if (file.section == NxbrewSection.BASE) extraLabelFor(label) else label
-        _picker.value = DownloadPicker.Unlock(file.ouoUrl)
+        _picker.value = DownloadPicker.Unlock(file.ouoUrls)
     }
 
     // Switch updates and DLC install from their own locations, not mixed in with base ROMs, so route
@@ -319,9 +319,17 @@ class GameDetailViewModel(
 
     // The WebView captured the real file-host link after the user cleared the ad page — unlock it via
     // debrid and download (handled inside the coordinator, shown as "Unlocking link…" then progress).
+    // A game split into volumes has one ad page per volume: the dialog moves straight on to the next
+    // one, and the download starts once every link is in hand, so it then runs on its own.
     fun onHosterCaptured(hosterUrl: String, context: Context) {
         val game = loadedGame() ?: return
-        DownloadCoordinator.startDownloadFromLink(game, hosterUrl, context, pendingSubfolder, pendingExtraLabel)
+        val unlock = _picker.value as? DownloadPicker.Unlock ?: return
+        val captured = unlock.captured + hosterUrl
+        if (captured.size < unlock.shortenerUrls.size) {
+            _picker.value = unlock.copy(captured = captured)
+            return
+        }
+        DownloadCoordinator.startDownloadFromLinks(game, captured, context, pendingSubfolder, pendingExtraLabel)
         pendingSubfolder = null
         pendingExtraLabel = null
         _picker.value = DownloadPicker.Hidden
@@ -389,7 +397,11 @@ sealed interface DownloadPicker {
     data class NxbrewFiles(val game: NxbrewGame, val files: List<NxbrewFile>) : DownloadPicker
     // A DDL pick whose file is behind an ad-shortener: the UI shows a WebView on this URL for one
     // human tap, then captures the file-host link it redirects to.
-    data class Unlock(val shortenerUrl: String) : DownloadPicker
+    data class Unlock(val shortenerUrls: List<String>, val captured: List<String> = emptyList()) : DownloadPicker {
+        val current: String get() = shortenerUrls[captured.size]
+        val step: Int get() = captured.size + 1
+        val steps: Int get() = shortenerUrls.size
+    }
     // A source page behind a human check (Vimm's): shown full screen until it offers the file.
     data class WebPage(val candidate: DownloadCandidate, val pageUrl: String) : DownloadPicker
 }

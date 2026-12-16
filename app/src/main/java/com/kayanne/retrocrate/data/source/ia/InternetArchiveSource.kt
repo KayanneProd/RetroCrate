@@ -2,6 +2,7 @@ package com.kayanne.retrocrate.data.source.ia
 
 import android.util.Log
 import com.kayanne.retrocrate.data.network.HttpClient
+import com.kayanne.retrocrate.data.source.ArchiveVolumes
 import com.kayanne.retrocrate.data.source.DownloadCandidate
 import com.kayanne.retrocrate.data.source.ResolveQuery
 import com.kayanne.retrocrate.data.source.ResolvedDownload
@@ -78,14 +79,7 @@ object InternetArchiveSource : RomSource {
         for (identifier in collectionsFor(query.platform)) {
             val files = collectionFilesOf(identifier)
             if (files.isEmpty()) continue
-            RomMatcher.bestMatch(
-                title = query.title,
-                platform = query.platform,
-                romFileName = query.romFileName,
-                preferredRegion = query.preferredRegion,
-                candidates = files.map { RomMatcher.Candidate(it.name, it.size?.toLongOrNull()) },
-            )?.takeIf { isUsablePayload(it.filename, query.platform) }
-                ?.let { return@withContext download(identifier, it.filename, it.sizeBytes) }
+            matchSet(files, query)?.let { return@withContext downloadAll(identifier, it) }
         }
 
         // Switch dumps on IA are catalogued by Title ID, not the game name — try that first.
@@ -108,14 +102,7 @@ object InternetArchiveSource : RomSource {
         for (doc in docs) {
             val files = filesFor(doc)
             if (files.isEmpty()) continue
-            RomMatcher.bestMatch(
-                title = query.title,
-                platform = query.platform,
-                romFileName = query.romFileName,
-                preferredRegion = query.preferredRegion,
-                candidates = files.map { RomMatcher.Candidate(it.name, it.size?.toLongOrNull()) },
-            )?.takeIf { isUsablePayload(it.filename, query.platform) }
-                ?.let { return@withContext download(doc.identifier, it.filename, it.sizeBytes) }
+            matchSet(files, query)?.let { return@withContext downloadAll(doc.identifier, it) }
         }
 
         // Strategy 2: the item's *title* names exactly this game — take its main payload (how big
@@ -126,7 +113,7 @@ object InternetArchiveSource : RomSource {
             val files = filesFor(doc)
             if (files.isEmpty()) continue
             pickPayload(files, query.platform)?.let {
-                return@withContext download(doc.identifier, it.name, it.size?.toLongOrNull())
+                return@withContext downloadAll(doc.identifier, ArchiveVolumes.setOf(it, files) { f -> f.name })
             }
         }
         Log.w(TAG, "No IA item confidently matched \"${query.title}\"")
@@ -143,19 +130,20 @@ object InternetArchiveSource : RomSource {
 
         fun addFrom(identifier: String, itemTitle: String?) {
             if (out.size >= MAX_CANDIDATES) return
+            // A split set is one choice, named for the set, that downloads every volume.
             val files = metadataFiles(identifier).filterNot { isSidecar(it.name) }
-            for (f in files) {
-                val ext = extensionOf(f.name)
+            for ((setName, members) in files.groupBy { ArchiveVolumes.setDisplayName(it.name) }) {
+                val ext = extensionOf(setName)
                 if (ext !in platformExts && ext !in ARCHIVE_EXTENSIONS) continue
-                val size = f.size?.toLongOrNull()
+                val set = ArchiveVolumes.setOf(members.first(), members) { it.name }
                 out.add(
                     DownloadCandidate(
                         sourceName = siteName,
-                        label = f.name,
+                        label = setName,
                         region = null,
-                        sizeBytes = size,
+                        sizeBytes = setSize(set),
                         extra = itemTitle,
-                        resolve = { download(identifier, f.name, size) },
+                        resolve = { downloadAll(identifier, set) },
                     ),
                 )
             }
@@ -164,27 +152,27 @@ object InternetArchiveSource : RomSource {
         // Collections hold many unrelated games, and a search hit whose title doesn't name the game
         // may be one too, so from those only surface files whose name matches the request.
         fun addMatchingFrom(identifier: String, files: List<IaFile>) {
-            for (f in files.filterNot { isSidecar(it.name) }) {
+            for ((setName, members) in files.filterNot { isSidecar(it.name) }.groupBy { ArchiveVolumes.setDisplayName(it.name) }) {
                 if (out.size >= MAX_CANDIDATES) break
-                val ext = extensionOf(f.name)
+                val ext = extensionOf(setName)
                 if (ext !in platformExts && ext !in ARCHIVE_EXTENSIONS) continue
-                val size = f.size?.toLongOrNull()
+                val set = ArchiveVolumes.setOf(members.first(), members) { it.name }
                 val matches = RomMatcher.bestMatch(
                     title = query.title,
                     platform = query.platform,
                     romFileName = query.romFileName,
                     preferredRegion = query.preferredRegion,
-                    candidates = listOf(RomMatcher.Candidate(f.name, size)),
+                    candidates = listOf(RomMatcher.Candidate(setName, setSize(set))),
                 ) != null
                 if (!matches) continue
                 out.add(
                     DownloadCandidate(
                         sourceName = siteName,
-                        label = f.name,
+                        label = setName,
                         region = null,
-                        sizeBytes = size,
+                        sizeBytes = setSize(set),
                         extra = identifier,
-                        resolve = { download(identifier, f.name, size) },
+                        resolve = { downloadAll(identifier, set) },
                     ),
                 )
             }
@@ -217,6 +205,32 @@ object InternetArchiveSource : RomSource {
     }
 
     private const val MAX_CANDIDATES = 40
+
+    // The best confident match among an item's files, with a split set matched by the name the set
+    // goes by ("Game.part1.rar" → "Game.rar") and returned whole, in volume order.
+    private fun matchSet(files: List<IaFile>, query: ResolveQuery): List<IaFile>? {
+        val groups = files.filterNot { isSidecar(it.name) }.groupBy { ArchiveVolumes.setDisplayName(it.name) }
+        val best = RomMatcher.bestMatch(
+            title = query.title,
+            platform = query.platform,
+            romFileName = query.romFileName,
+            preferredRegion = query.preferredRegion,
+            candidates = groups.map { (name, members) -> RomMatcher.Candidate(name, setSize(members)) },
+        )?.takeIf { isUsablePayload(it.filename, query.platform) } ?: return null
+        val members = groups[best.filename] ?: return null
+        return ArchiveVolumes.setOf(members.first(), members) { it.name }
+    }
+
+    private fun setSize(files: List<IaFile>): Long? {
+        val sizes = files.map { it.size?.toLongOrNull() ?: return null }
+        return sizes.sum()
+    }
+
+    // One file, or the first volume of a split set carrying the rest.
+    private fun downloadAll(identifier: String, files: List<IaFile>): ResolvedDownload {
+        val volumes = files.map { download(identifier, it.name, it.size?.toLongOrNull()) }
+        return volumes.first().copy(moreVolumes = volumes.drop(1))
+    }
 
     private fun download(identifier: String, filename: String, size: Long?): ResolvedDownload {
         val url = "https://archive.org/download/$identifier/${urlEncodePath(filename)}"
@@ -276,9 +290,8 @@ object InternetArchiveSource : RomSource {
             if (tid !in alnum(doc.identifier) && tid !in alnum(doc.title ?: "")) continue
             val files = metadataFiles(doc.identifier)
             val file = pickTitleIdPayload(files, tid) ?: continue
-            val url = "https://archive.org/download/${doc.identifier}/${urlEncodePath(file.name)}"
-            Log.i(TAG, "Resolved Title ID $titleId -> $url")
-            return ResolvedDownload(siteName, file.name, url, file.size?.toLongOrNull())
+            Log.i(TAG, "Resolved Title ID $titleId -> ${doc.identifier}/${file.name}")
+            return downloadAll(doc.identifier, ArchiveVolumes.setOf(file, files) { it.name })
         }
         return null
     }

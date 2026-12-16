@@ -248,11 +248,16 @@ fun GameDetailScreen(
     )
 
     (picker as? DownloadPicker.Unlock)?.let { unlock ->
-        LinkUnlockDialog(
-            shortenerUrl = unlock.shortenerUrl,
-            onCaptured = { url -> viewModel.onHosterCaptured(url, context) },
-            onDismiss = viewModel::onUnlockCancelled,
-        )
+        // Keyed on the link so each volume's ad page gets a fresh WebView.
+        androidx.compose.runtime.key(unlock.current) {
+            LinkUnlockDialog(
+                shortenerUrl = unlock.current,
+                step = unlock.step,
+                steps = unlock.steps,
+                onCaptured = { url -> viewModel.onHosterCaptured(url, context) },
+                onDismiss = viewModel::onUnlockCancelled,
+            )
+        }
     }
 
     (picker as? DownloadPicker.WebPage)?.let { page ->

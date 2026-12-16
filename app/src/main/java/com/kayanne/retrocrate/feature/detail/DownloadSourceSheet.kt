@@ -372,7 +372,7 @@ private fun NxbrewFilesStep(
     onStepBack: () -> Unit,
     first: FocusRequester,
 ) {
-    BackHeader(game.title, "Base game, an update, or DLC. Each opens one ad page, then unlocks through debrid.", onStepBack)
+    BackHeader(game.title, "Base game, an update, or DLC. Each opens an ad page, then unlocks through debrid.", onStepBack)
     // Only worth showing the region per group when the page actually offers more than one.
     val showRegion = files.map { it.region }.distinct().size > 1
     LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 6.dp)) {

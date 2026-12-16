@@ -176,4 +176,34 @@ class NxbrewSourceTest {
         assertEquals("Pokémon Legends Arceus", NxbrewSource.searchTerm("Pokémon Legends: Arceus"))
         assertEquals("Fire Emblem Engage", NxbrewSource.searchTerm("Fire Emblem™ Engage"))
     }
+
+    // Real markup from a big game (Tears of the Kingdom, 16 GB): each host's base game is split into
+    // parts, one shortener link per part. MultiUp isn't a host the services unlock, so it drops.
+    private val splitPage = """
+        <article>
+        <p><strong>Base Game NSP (16356.16 MB)</strong></p>
+        <p><strong>DataNodes</strong><br><a href="https://ouo.io/dn1">Part1</a>, <a href="https://ouo.io/dn2">Part2</a></p>
+        <p><strong>1Fichier</strong><br><a href="https://ouo.io/f2">Part2</a>, <a href="https://ouo.io/f1">Part1</a></p>
+        <p><strong>MultiUp</strong><br><a href="https://ouo.io/m1">Part1</a>, <a href="https://ouo.io/m2">Part2</a></p>
+        <p><strong>Update v1.4.2</strong></p>
+        <p><a href="https://ouo.io/u1">1Fichier</a></p>
+        </article>
+    """.trimIndent()
+
+    @Test
+    fun `a host's parts become one download with every part in order`() {
+        val files = NxbrewSource.parseFiles(Jsoup.parse(splitPage))
+        val base = files.filter { it.section == NxbrewSection.BASE }
+        assertEquals(listOf("1Fichier", "DataNodes"), base.map { it.host }.sorted())
+        assertEquals(listOf("https://ouo.io/f1", "https://ouo.io/f2"), base.single { it.host == "1Fichier" }.ouoUrls)
+        assertEquals(listOf("https://ouo.io/dn1", "https://ouo.io/dn2"), base.single { it.host == "DataNodes" }.ouoUrls)
+        assertEquals(listOf("https://ouo.io/u1"), files.single { it.section == NxbrewSection.UPDATE }.ouoUrls)
+    }
+
+    @Test
+    fun `reads part labels`() {
+        assertEquals(2, NxbrewSource.partNumber("Part2"))
+        assertEquals(10, NxbrewSource.partNumber(" part 10 "))
+        assertNull(NxbrewSource.partNumber("Download"))
+    }
 }

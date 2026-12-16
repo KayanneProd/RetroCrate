@@ -110,6 +110,7 @@ object NxbrewSource : RomSource {
         var variantLabel: String? = null
         var variantIndex = 0
         val seen = LinkedHashSet<String>() // "region|variantLabel|host" — one link per host per variant
+        val parts = HashMap<String, MutableList<Pair<Int, String>>>() // same key → (part number, link)
         val out = ArrayList<IndexedFile>()
 
         // Scope to the post body so a sidebar / related-post / comment link can't be mis-attributed to
@@ -138,14 +139,32 @@ object NxbrewSource : RomSource {
             for (a in anchors) {
                 val ouo = a.absUrl("href").ifBlank { a.attr("href") }
                 if (ouo.isBlank()) continue
-                val host = HosterLinks.hostLabel(a.text()) ?: strongHost ?: continue
-                if (!seen.add("$region|$label|$host")) continue
-                out.add(IndexedFile(variantIndex, NxbrewFile(sec, label, region, host, ouo)))
+                // A big game is split into volumes: "1Fichier [Part1], [Part2], [Part3]". Every part
+                // of one host is one download; the row the user sees is the same as for a small game.
+                val part = partNumber(a.text())
+                val host = (if (part == null) HosterLinks.hostLabel(a.text()) else null) ?: strongHost ?: continue
+                val key = "$region|$label|$host"
+                if (part != null) {
+                    val existing = parts[key]
+                    if (existing != null) {
+                        existing += part to ouo
+                        continue
+                    }
+                    parts[key] = mutableListOf(part to ouo)
+                }
+                if (!seen.add(key)) continue
+                out.add(IndexedFile(variantIndex, NxbrewFile(sec, label, region, host, listOf(ouo)), key))
             }
         }
 
+        // Put each split download's parts in order (the page lists them in order, but numbers win).
+        val joined = out.map { indexed ->
+            val list = parts[indexed.key] ?: return@map indexed
+            indexed.copy(file = indexed.file.copy(ouoUrls = list.sortedBy { it.first }.map { it.second }.distinct()))
+        }
+
         // "Always go for USA": if any USA variant exists, keep only USA; otherwise keep every region.
-        val usable = if (out.any { it.file.region == "USA" }) out.filter { it.file.region == "USA" } else out
+        val usable = if (joined.any { it.file.region == "USA" }) joined.filter { it.file.region == "USA" } else joined
         return usable
             .sortedWith(
                 compareBy<IndexedFile> { it.file.section.ordinal }
@@ -156,7 +175,11 @@ object NxbrewSource : RomSource {
             .map { it.file }
     }
 
-    private data class IndexedFile(val variantIndex: Int, val file: NxbrewFile)
+    private data class IndexedFile(val variantIndex: Int, val file: NxbrewFile, val key: String)
+
+    // "Part1", "Part 2", "part3" → its number; anything else → null.
+    internal fun partNumber(text: String): Int? =
+        Regex("(?i)^\\s*part\\s*(\\d+)\\s*$").find(text)?.groupValues?.get(1)?.toIntOrNull()
 
     // The region a header names ("Region USA [0100…]" → "USA"), or null if it isn't a region header.
     private fun regionFrom(text: String): String? {

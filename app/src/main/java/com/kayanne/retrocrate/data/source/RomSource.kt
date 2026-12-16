@@ -68,6 +68,9 @@ data class ResolvedDownload(
     // Extra request headers the host needs for the actual file fetch (e.g. Vimm's requires a
     // Referer pointing back at the vault page or it serves an error instead of the ROM).
     val headers: Map<String, String> = emptyMap(),
+    // The rest of a multi-volume set when this file is its first volume (Game.part1.rar → part2, …).
+    // The coordinator downloads them all and opens them as one archive.
+    val moreVolumes: List<ResolvedDownload> = emptyList(),
 )
 
 fun Game.toResolveQuery(): ResolveQuery {

@@ -54,6 +54,9 @@ import com.kayanne.retrocrate.data.source.ddl.HosterLinks
 fun LinkUnlockDialog(
     shortenerUrl: String,
     onCaptured: (String) -> Unit,
+    // A big game split into volumes needs one ad page per volume; these say which one this is.
+    step: Int = 1,
+    steps: Int = 1,
     onDismiss: () -> Unit,
 ) {
     val currentOnCaptured by rememberUpdatedState(onCaptured)
@@ -77,7 +80,11 @@ fun LinkUnlockDialog(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Tap through the ad once",
+                            text = when {
+                                steps <= 1 -> "Tap through the ad once"
+                                step == 1 -> "Tap through the ad ($step of $steps)"
+                                else -> "One more ad page ($step of $steps)"
+                            },
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.onSurface,

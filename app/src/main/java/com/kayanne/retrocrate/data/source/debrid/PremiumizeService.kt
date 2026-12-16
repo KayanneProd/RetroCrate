@@ -59,11 +59,11 @@ object PremiumizeService : DebridService {
             return@withContext null
         }
 
-        val picked = pickDebridFile(
+        val picked = pickDebridSet(
             response.content.map { DebridFile(it.path.substringAfterLast('/'), it.size, it.link) },
             query,
         ) ?: return@withContext null
-        ResolvedDownload(name, picked.name, picked.ref, picked.sizeBytes)
+        picked.toResolved(name)
     }
 
     override suspend fun resolveNonCached(
@@ -170,8 +170,8 @@ object PremiumizeService : DebridService {
         val files = collectFiles(key, folderId, depth = 0)
         Log.i(TAG, "finished folder=$folderId -> ${files.size} files: " +
             files.take(6).joinToString { "${it.name}(link=${it.ref.isNotBlank()})" })
-        val picked = pickDebridFile(files.filter { it.ref.isNotBlank() }, query) ?: return null
-        return ResolvedDownload(name, picked.name, picked.ref, picked.sizeBytes)
+        val picked = pickDebridSet(files.filter { it.ref.isNotBlank() }, query) ?: return null
+        return picked.toResolved(name)
     }
 
     private fun collectFiles(key: String, folderId: String, depth: Int): List<DebridFile> {
