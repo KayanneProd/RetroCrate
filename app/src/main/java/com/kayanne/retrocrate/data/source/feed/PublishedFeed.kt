@@ -51,6 +51,6 @@ internal class PublishedFeed(private val name: String, private val tag: String) 
     }
 
     private companion object {
-        const val CHECK_EVERY_MS = 12L * 60 * 60 * 1000 // the files change weekly; checking is cheap
+        const val CHECK_EVERY_MS = 3L * 60 * 60 * 1000 // an unchanged file costs one tiny request (ETag), so a fixed or new file arrives within hours
     }
 }
