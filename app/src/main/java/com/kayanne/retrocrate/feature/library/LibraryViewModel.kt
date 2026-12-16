@@ -5,6 +5,7 @@ import android.net.Uri
 import androidx.documentfile.provider.DocumentFile
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.kayanne.retrocrate.data.persistence.DownloadHistoryStore
 import com.kayanne.retrocrate.data.persistence.LibraryStore
 import com.kayanne.retrocrate.data.persistence.SettingsStore
 import com.kayanne.retrocrate.data.repository.GameCatalogRepository
@@ -21,18 +22,17 @@ import kotlinx.coroutines.withContext
 
 class LibraryViewModel : ViewModel() {
 
-    private val _files = MutableStateFlow<List<LibraryFile>>(emptyList())
+    // null until the first folder scan finishes — until then we can't tell a deleted file from an unscanned one.
+    private val _files = MutableStateFlow<List<LibraryFile>?>(null)
 
     val uiState: StateFlow<LibraryUiState> = combine(
         SettingsStore.platformFolders,
         _files,
         LibraryStore.wishlist,
         GameCatalogRepository.catalog,
-    ) { folders, files, wishlistIds, catalog ->
-        val byId = catalog.associateBy { it.id }
-        // Newest-added first; drop ids no longer in the catalog.
-        val wishlist = wishlistIds.asReversed().mapNotNull { byId[it] }
-        LibraryUiState(configuredPlatforms = folders.keys, files = files, wishlist = wishlist)
+        DownloadHistoryStore.history,
+    ) { folders, files, wishlistIds, catalog, history ->
+        buildState(folders.keys, files, wishlistIds, catalog, history)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), LibraryUiState())
 
     init {
@@ -61,7 +61,7 @@ class LibraryViewModel : ViewModel() {
     ): List<LibraryFile> {
         val tree = DocumentFile.fromTreeUri(context, uri) ?: return emptyList()
         return tree.listFiles()
-            .filter { it.isFile }
+            .filter { it.isFile && it.name != HISTORY_MANIFEST }
             .mapNotNull { file ->
                 val name = file.name ?: return@mapNotNull null
                 LibraryFile(
@@ -74,11 +74,55 @@ class LibraryViewModel : ViewModel() {
     }
 }
 
+private const val HISTORY_MANIFEST = "retrocrate_history.json"
+
+/**
+ * Pure so it can be tested: joins what RetroCrate downloaded (history) with what's actually in the
+ * folders (files). A game counts as on device only while its file is still there; files RetroCrate
+ * didn't download (or can't match) are listed separately rather than guessed at.
+ */
+internal fun buildState(
+    configured: Set<Platform>,
+    files: List<LibraryFile>?,
+    wishlistIds: List<String>,
+    catalog: List<Game>,
+    history: List<DownloadHistoryStore.Entry>,
+): LibraryUiState {
+    val byId = catalog.associateBy { it.id }
+    val present = files?.groupBy({ it.platform }, { it.name })?.mapValues { it.value.toSet() }
+    val onDevice = history.mapNotNull { entry ->
+        val platform = runCatching { Platform.valueOf(entry.platform) }.getOrNull() ?: return@mapNotNull null
+        // Only drop an entry when we've scanned its folder and the file is gone.
+        if (present != null && platform in configured && entry.filename !in present[platform].orEmpty()) {
+            return@mapNotNull null
+        }
+        val game = byId[entry.gameId] ?: Game(id = entry.gameId, title = entry.title, platform = platform)
+        OwnedGame(game, entry.completedAt, entry.filename)
+    }
+    val known = history.map { it.platform to it.filename }.toSet()
+    val otherFiles = files.orEmpty().filter { (it.platform.name to it.name) !in known }
+    // Newest-added first; drop ids no longer in the catalog.
+    val wishlist = wishlistIds.asReversed().mapNotNull { byId[it] }
+    return LibraryUiState(
+        configuredPlatforms = configured,
+        files = files.orEmpty(),
+        wishlist = wishlist,
+        onDevice = onDevice,
+        otherFiles = otherFiles,
+        scanned = files != null,
+    )
+}
+
 data class LibraryUiState(
     val configuredPlatforms: Set<Platform> = emptySet(),
     val files: List<LibraryFile> = emptyList(),
     val wishlist: List<Game> = emptyList(),
+    val onDevice: List<OwnedGame> = emptyList(),
+    val otherFiles: List<LibraryFile> = emptyList(),
+    val scanned: Boolean = false,
 )
+
+data class OwnedGame(val game: Game, val addedAt: Long, val filename: String)
 
 data class LibraryFile(
     val name: String,

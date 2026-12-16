@@ -162,6 +162,8 @@ fun RetroCrateApp() {
                 LibraryScreen(
                     contentPadding = contentPadding,
                     onOpenGame = { gameId -> navController.navigate(GameDetailRoute(gameId)) },
+                    onOpenSettings = { navController.navigateTopLevel(TopLevelDestination.SETTINGS) },
+                    onOpenHome = { navController.navigateTopLevel(TopLevelDestination.HOME) },
                 )
             }
             composable<SearchRoute> {

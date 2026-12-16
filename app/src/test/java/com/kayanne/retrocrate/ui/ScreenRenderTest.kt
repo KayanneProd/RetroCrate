@@ -13,6 +13,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.requestFocus
@@ -29,6 +30,13 @@ import com.kayanne.retrocrate.feature.home.HeroSpotlight
 import com.kayanne.retrocrate.feature.detail.GameDetailUiState
 import com.kayanne.retrocrate.feature.detail.GamePage
 import com.kayanne.retrocrate.feature.detail.BackButton
+import com.kayanne.retrocrate.feature.library.LibraryContent
+import com.kayanne.retrocrate.feature.library.LibraryFile
+import com.kayanne.retrocrate.feature.library.LibrarySort
+import com.kayanne.retrocrate.feature.library.LibraryTab
+import com.kayanne.retrocrate.feature.library.LibraryUiState
+import com.kayanne.retrocrate.feature.library.OwnedGame
+import androidx.compose.foundation.layout.PaddingValues
 import com.kayanne.retrocrate.domain.model.DownloadState
 import com.kayanne.retrocrate.domain.model.Source
 import androidx.compose.foundation.background
@@ -219,4 +227,54 @@ class ScreenRenderTest {
 
     @Test
     fun gameDownloading() = renderGame(DownloadState.InProgress(2_202_009, 3_145_728), "game-downloading", "Watch trailer")
+
+    @Composable
+    private fun LibraryFrame() {
+        val inputMode = LocalInputModeManager.current
+        LaunchedEffect(Unit) { inputMode.requestInputMode(InputMode.Keyboard) }
+        val owned = listOf(
+            game("sonic2", "Sonic the Hedgehog 2", Platform.GENESIS, 1992, "Platformer", "Sonic Team"),
+            game("alttp", "The Legend of Zelda: A Link to the Past", Platform.SNES, 1991, "Adventure", "Nintendo"),
+            game("sm64", "Super Mario 64", Platform.N64, 1996, "Platformer", "Nintendo EAD"),
+            game("sotc", "Shadow of the Colossus", Platform.PS2, 2005, "Adventure", "Team Ico"),
+            game("crash", "Crash Bandicoot", Platform.PS1, 1996, "Platformer", "Naughty Dog"),
+            game("goldeneye", "GoldenEye 007", Platform.N64, 1997, "Shooter", "Rare"),
+            game("sotn", "Castlevania: Symphony of the Night", Platform.PS1, 1997, "Action", "Konami"),
+            game("dkc", "Donkey Kong Country", Platform.SNES, 1994, "Platformer", "Rare"),
+            game("smw", "Super Mario World", Platform.SNES, 1990, "Platformer", "Nintendo EAD"),
+            game("emerald", "Pokémon Emerald", Platform.GAME_BOY_ADVANCE, 2004, "RPG", "Game Freak"),
+        )
+        val state = LibraryUiState(
+            configuredPlatforms = setOf(Platform.SNES, Platform.N64),
+            onDevice = owned.mapIndexed { i, g -> OwnedGame(g, 100L - i, "${g.title}.zip") },
+            wishlist = listOf(chrono, shelf[2], shelf[5]),
+            otherFiles = listOf(LibraryFile("Chrono Trigger (USA) [hack].sfc", Platform.SNES, 4_194_304, "x")),
+            scanned = true,
+        )
+        RetroCrateTheme {
+            Box(Modifier.fillMaxSize().background(CrateColors.Bg)) {
+                LibraryContent(
+                    state = state, tab = LibraryTab.ON_DEVICE, onTab = {}, platform = null, onPlatform = {},
+                    sort = LibrarySort.RECENT, onSort = {}, contentPadding = PaddingValues(top = 56.dp),
+                    onOpenGame = {}, onOpenFile = {}, onOpenSettings = {}, onOpenHome = {},
+                )
+                CrateTopBar(current = TopLevelDestination.LIBRARY, onNavigate = {}, onOpenDownloads = {}, modifier = Modifier.align(Alignment.TopStart))
+                ControllerHints(
+                    hints = listOf(Hint("A", "Select"), Hint("Y", "Search"), Hint("L1", "Prev tab"), Hint("R1", "Next tab")),
+                    modifier = Modifier.align(Alignment.BottomCenter),
+                )
+            }
+        }
+    }
+
+    @Test
+    fun library() {
+        compose.setContent { LibraryFrame() }
+        settle()
+        compose.onNodeWithContentDescription("Sonic the Hedgehog 2", substring = true).requestFocus()
+        settle()
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/library.png")
+        settle()
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/library.png")
+    }
 }
