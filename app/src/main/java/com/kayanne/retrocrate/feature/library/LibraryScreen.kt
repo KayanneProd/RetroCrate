@@ -66,6 +66,7 @@ import com.kayanne.retrocrate.core.ui.CrateButton
 import com.kayanne.retrocrate.core.ui.GameCapsule
 import com.kayanne.retrocrate.core.ui.crateFocus
 import com.kayanne.retrocrate.core.ui.packShelfRows
+import com.kayanne.retrocrate.core.ui.FilterPill
 import com.kayanne.retrocrate.core.ui.CoverStrip
 import com.kayanne.retrocrate.feature.browse.SeriesProgress
 import androidx.compose.foundation.layout.width
@@ -301,38 +302,6 @@ private fun TabPill(label: String, count: Int, selected: Boolean, onClick: () ->
     ) {
         Text(label, style = MaterialTheme.typography.titleMedium, color = fg)
         Text(count.toString(), style = MaterialTheme.typography.titleSmall, color = if (selected) CrateColors.Bg.copy(alpha = 0.7f) else CrateColors.TextTertiary)
-    }
-}
-
-@Composable
-private fun FilterPill(
-    label: String,
-    count: Int,
-    accent: Color?,
-    selected: Boolean,
-    onClick: () -> Unit,
-    a11yLabel: String = label,
-) {
-    val interaction = remember { MutableInteractionSource() }
-    Row(
-        modifier = Modifier
-            .crateFocus(shape = CircleShape, interactionSource = interaction, scaleOnFocus = 1.04f)
-            .height(40.dp)
-            .clip(CircleShape)
-            .background(if (selected) CrateColors.SurfaceHigh else CrateColors.Surface.copy(alpha = 0.8f))
-            .then(if (selected) Modifier.border(1.5.dp, CrateColors.Text, CircleShape) else Modifier)
-            .clickable(interactionSource = interaction, indication = null, role = Role.Tab, onClick = onClick)
-            .semantics(mergeDescendants = true) {
-                this.selected = selected
-                contentDescription = "$a11yLabel, $count"
-            }
-            .padding(horizontal = 16.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        if (accent != null) Box(Modifier.size(8.dp).clip(CircleShape).background(accent))
-        Text(label, style = MaterialTheme.typography.labelLarge, color = if (selected) CrateColors.Text else CrateColors.TextSecondary)
-        Text(count.toString(), style = MaterialTheme.typography.labelMedium, color = CrateColors.TextTertiary)
     }
 }
 

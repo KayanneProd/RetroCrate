@@ -31,6 +31,9 @@ import com.kayanne.retrocrate.feature.detail.GameDetailUiState
 import com.kayanne.retrocrate.feature.detail.GamePage
 import com.kayanne.retrocrate.core.ui.BackButton
 import com.kayanne.retrocrate.feature.library.LibraryContent
+import com.kayanne.retrocrate.feature.search.SearchContent
+import com.kayanne.retrocrate.feature.search.SearchActions
+import com.kayanne.retrocrate.feature.search.SearchUiState
 import com.kayanne.retrocrate.feature.library.SavedCollection
 import com.kayanne.retrocrate.feature.browse.BrowseContent
 import com.kayanne.retrocrate.feature.browse.BrowseUiState
@@ -374,5 +377,65 @@ class ScreenRenderTest {
         compose.onRoot().captureRoboImage("build/outputs/roborazzi/collection.png")
         settle()
         compose.onRoot().captureRoboImage("build/outputs/roborazzi/collection.png")
+    }
+
+    @Composable
+    private fun SearchFrame(query: String, state: SearchUiState) {
+        val inputMode = LocalInputModeManager.current
+        LaunchedEffect(Unit) { inputMode.requestInputMode(InputMode.Keyboard) }
+        RetroCrateTheme {
+            Box(Modifier.fillMaxSize().background(CrateColors.Bg)) {
+                SearchContent(
+                    query = query, state = state,
+                    recentSearches = listOf("metroid", "chrono trigger", "castlevania", "sonic"),
+                    contentPadding = PaddingValues(top = 56.dp), actions = SearchActions(),
+                )
+                CrateTopBar(current = TopLevelDestination.SEARCH, onNavigate = {}, onOpenDownloads = {}, modifier = Modifier.align(Alignment.TopStart))
+                ControllerHints(
+                    hints = listOf(Hint("A", "Select"), Hint("Y", "Search"), Hint("L1", "Prev tab"), Hint("R1", "Next tab")),
+                    modifier = Modifier.align(Alignment.BottomCenter),
+                )
+            }
+        }
+    }
+
+    private val searchFacets = SearchUiState(
+        availablePlatforms = listOf(Platform.NES, Platform.SNES, Platform.N64, Platform.GAMECUBE, Platform.GAME_BOY_ADVANCE, Platform.GENESIS, Platform.PS1, Platform.PS2),
+        availableGenres = listOf("Action", "Adventure", "Fighting", "Platformer", "Puzzle", "Racing", "RPG", "Shooter", "Sports", "Strategy"),
+        catalogSize = 18204,
+    )
+
+    @Test
+    fun searchStart() {
+        compose.setContent { SearchFrame("", searchFacets) }
+        settle()
+        compose.onNodeWithContentDescription("Search for metroid").requestFocus()
+        settle()
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/search.png")
+        settle()
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/search.png")
+    }
+
+    @Test
+    fun searchResults() {
+        val results = listOf(
+            game("smetroid", "Super Metroid", Platform.SNES, 1994, "Action", "Nintendo R&D1"),
+            game("fusion", "Metroid Fusion", Platform.GAME_BOY_ADVANCE, 2002, "Action", "Nintendo R&D1"),
+            Game(id = "zm", title = "Metroid: Zero Mission", platform = Platform.GAME_BOY_ADVANCE, releaseYear = 2004),
+            Game(id = "prime", title = "Metroid Prime", platform = Platform.GAMECUBE, releaseYear = 2002),
+            Game(id = "nes", title = "Metroid", platform = Platform.NES, releaseYear = 1986),
+            Game(id = "m2", title = "Metroid II: Return of Samus", platform = Platform.GAME_BOY, releaseYear = 1991),
+        )
+        val state = searchFacets.copy(
+            submittedQuery = "metroid", hasFilter = true, results = results,
+            collections = listOf(GameCollection("metroid", "Metroid", 11, listOfNotNull(art("smetroid"), art("fusion")))),
+        )
+        compose.setContent { SearchFrame("metroid", state) }
+        settle()
+        compose.onNodeWithContentDescription("Super Metroid", substring = true).requestFocus()
+        settle()
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/search-results.png")
+        settle()
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/search-results.png")
     }
 }
