@@ -34,6 +34,9 @@ internal object PopularRanking {
     fun popularNow(ranked: List<Ranked>, currentYear: Int, limit: Int): List<Game> =
         ranked.filter { yearOf(it) >= currentYear - RECENT_YEARS }.take(limit).map { it.game }
 
+    /** The most looked-up games of any age, for the carousel. */
+    fun mostPopular(ranked: List<Ranked>, limit: Int): List<Game> = ranked.take(limit).map { it.game }
+
     fun trendingClassics(ranked: List<Ranked>, currentYear: Int, limit: Int): List<Game> =
         ranked.filter { yearOf(it) < currentYear - RECENT_YEARS }.take(limit).map { it.game }
 
@@ -49,22 +52,4 @@ internal object PopularRanking {
             { it.game.id },
         ),
     )
-}
-
-/**
- * The Featured carousel. Draws from several pools (popular now, trending classics, newest
- * releases) in turn, so every kind shows up, and skips games it showed recently, so opening
- * Home again brings new ones instead of the same few on repeat.
- */
-internal object FeaturedPicker {
-    fun pick(pools: List<List<Game>>, recentlyShown: Set<String>, count: Int, random: kotlin.random.Random): List<Game> {
-        val shuffled = pools.map { it.shuffled(random) }
-        val order = buildList {
-            val longest = shuffled.maxOfOrNull { it.size } ?: 0
-            for (i in 0 until longest) for (pool in shuffled) pool.getOrNull(i)?.let(::add)
-        }.distinctBy { it.id }
-        val fresh = order.filter { it.id !in recentlyShown }
-        // Short on unseen games (a small catalog, or the first launch): top up with seen ones.
-        return (fresh + order.filter { it.id in recentlyShown }).take(count)
-    }
 }

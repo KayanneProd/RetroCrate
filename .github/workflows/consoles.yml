@@ -1,0 +1,66 @@
+# Weekly: list the games of the consoles catalogued from Wikipedia (PS3, Xbox 360, Switch 2) with
+# their covers and details, and publish consoles.json on the `data` branch for the app.
+name: Consoles
+
+on:
+  schedule:
+    - cron: "11 4 * * 1" # Mondays, 04:11 UTC, before the popularity job, which reads the file
+  workflow_dispatch:
+  push:
+    paths:
+      - "tools/consoles/**"
+      - "tools/popularity/catalog_sources.json"
+      - ".github/workflows/consoles.yml"
+      - ".github/scripts/publish-data.sh"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: consoles
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Test
+        run: python -I tools/consoles/test_build_consoles.py
+
+      - name: Build the console catalogs from Wikidata and Wikipedia
+        run: |
+          # The file published now, if any: a run that finds far fewer games than it (an outage, a
+          # timeout) fails instead of replacing it.
+          curl -sfL -o previous.json "https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/data/consoles.json" || rm -f previous.json
+          mkdir -p out
+          python -I tools/consoles/build_consoles.py --out out/consoles.json --previous previous.json
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: consoles
+          path: out/consoles.json
+
+  # Only one job writes the data branch at a time: the weekly jobs all publish there.
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    concurrency:
+      group: data-branch
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: consoles
+          path: out
+      - name: Publish to the data branch
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: .github/scripts/publish-data.sh "Consoles, $(date -u +%Y-%m-%d)" out/consoles.json

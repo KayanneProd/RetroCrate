@@ -95,4 +95,29 @@ class CatalogFilterTest {
         val retro = Game(id = "openvgdb:nes:foo", title = "Foo", platform = Platform.NES, publisher = "Mill Co.")
         assertFalse(quality.isShovelware(retro))
     }
+
+    private fun ps2(id: String, title: String, region: String) = Game(
+        id = id, title = title, platform = Platform.PS2, boxArtUrl = "art://$id",
+        sources = listOf(Source(id = "s:$id", siteName = "Vimm's Lair", region = region, sizeBytes = null, resolveUrl = title)),
+    )
+
+    @Test
+    fun `another region's copy under its own name is a regional duplicate`() {
+        val bully = ps2("bully", "Bully", "USA")
+        val canis = ps2("canis", "Canis Canem Edit", "Europe, Australia")
+        val red = ps2("red", "Pokemon Red", "USA")
+        val blue = ps2("blue", "Pokemon Blue", "USA")
+        val stats = mapOf(
+            "bully" to WikiStat(30_000, "Bully (video game)", 2006),
+            "canis canem edit" to WikiStat(30_000, "Bully (video game)", 2006),
+            "pokemon red" to WikiStat(40_000, "Pokémon Red and Blue", 1996),
+            "pokemon blue" to WikiStat(40_000, "Pokémon Red and Blue", 1996),
+        )
+        val quality = CatalogQuality.from(listOf(bully, canis, red, blue), stats)
+        assertTrue(quality.isRegionalCopy(canis))
+        assertFalse(quality.isRegionalCopy(bully))
+        // Same article, same region: two versions of one game, both kept.
+        assertFalse(quality.isRegionalCopy(red))
+        assertFalse(quality.isRegionalCopy(blue))
+    }
 }

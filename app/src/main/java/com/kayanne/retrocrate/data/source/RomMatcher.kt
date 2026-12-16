@@ -1,6 +1,7 @@
 package com.kayanne.retrocrate.data.source
 
 import com.kayanne.retrocrate.domain.model.Platform
+import java.text.Normalizer
 
 // Pure, network-free matching logic shared by every RomSource. This is the fix for the long-
 // standing "Internet Archive handed back a random file" bug: instead of grabbing the first file
@@ -284,15 +285,20 @@ object RomMatcher {
     // flattened to spaces, "&" spelled out. "Legend of Zelda, The" and "The Legend of Zelda"
     // both become "the legend of zelda".
     fun normalizeTitle(raw: String): String {
-        var s = raw.lowercase().trim()
+        // Accents folded, so "Pokémon" is "pokemon" and not "pok mon".
+        var s = ACCENTS.replace(Normalizer.normalize(raw, Normalizer.Form.NFD), "").lowercase().trim()
         s = s.replace("&", " and ")
-        // No-Intro comma-article form: "Legend of Zelda, The" -> "the legend of zelda"
-        Regex("^(.*),\\s*(the|a|an)$").find(s)?.let { m ->
-            s = "${m.groupValues[2]} ${m.groupValues[1]}"
+        // No-Intro comma-article form, also before a subtitle: "Legend of Zelda, The" and
+        // "Legend of Zelda, The - Ocarina of Time" -> "the legend of zelda …"
+        COMMA_ARTICLE.find(s)?.let { m ->
+            s = "${m.groupValues[2]} ${m.groupValues[1]}${m.groupValues[3]}"
         }
         s = s.replace(Regex("[^a-z0-9]+"), " ").trim()
         return s.replace(Regex("\\s+"), " ")
     }
+
+    private val ACCENTS = Regex("\\p{Mn}+")
+    private val COMMA_ARTICLE = Regex("^(.*?),\\s*(the|a|an)(\\s+-\\s+.*)?$")
 
     private fun stripParentheticals(s: String): String =
         s.replace(Regex("[\\(\\[][^\\)\\]]*[\\)\\]]"), " ").trim()

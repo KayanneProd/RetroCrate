@@ -5,7 +5,6 @@ import com.kayanne.retrocrate.domain.model.Platform
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import kotlin.random.Random
 
 class PopularityTest {
 
@@ -17,7 +16,7 @@ class PopularityTest {
               "The Legend of Zelda: Ocarina of Time":{"views":272873,"article":"The Legend of Zelda: Ocarina of Time","year":1998},
               "The Legend of Zelda - Ocarina of Time":{"views":10,"article":"x","year":null}}}""",
         )
-        assertEquals(24_468, stats.getValue("pok mon legends z a").views)
+        assertEquals(24_468, stats.getValue("pokemon legends z a").views)
         // Two spellings of one game: the stronger entry wins.
         assertEquals(272_873, stats.getValue("the legend of zelda ocarina of time").views)
     }
@@ -36,7 +35,7 @@ class PopularityTest {
         )
         val stats = mapOf(
             "hollow knight silksong" to WikiStat(40_291, "Hollow Knight: Silksong", 2025),
-            "pok mon legends z a" to WikiStat(24_468, "Pokémon Legends: Z-A", 2025),
+            "pokemon legends z a" to WikiStat(24_468, "Pokémon Legends: Z-A", 2025),
             "the legend of zelda ocarina of time" to WikiStat(272_873, "The Legend of Zelda: Ocarina of Time", 1998),
             "lode runner" to WikiStat(4_593, "Lode Runner", 1983),
             "cool world" to WikiStat(259, "Cool World (SNES video game)", 1992),
@@ -62,18 +61,20 @@ class PopularityTest {
     }
 
     @Test
-    fun featuredSkipsWhatItJustShowedAndMixesEveryPool() {
-        val popular = (1..6).map { game("p$it", "Popular $it", 2025) }
-        val classics = (1..6).map { game("c$it", "Classic $it", 1995) }
-        val newest = (1..6).map { game("n$it", "New $it", 2026) }
-        val first = FeaturedPicker.pick(listOf(popular, classics, newest), emptySet(), 6, Random(1))
-        assertEquals(2, first.count { it.id.startsWith("p") })
-        assertEquals(2, first.count { it.id.startsWith("c") })
-        assertEquals(2, first.count { it.id.startsWith("n") })
-        val second = FeaturedPicker.pick(listOf(popular, classics, newest), first.map { it.id }.toSet(), 6, Random(2))
-        assertTrue("second visit repeats ${second.map { it.id }}", second.none { it in first })
-        // Not enough unseen ones left: top up with seen games rather than show fewer.
-        val small = FeaturedPicker.pick(listOf(popular.take(2)), setOf("p1"), 2, Random(3))
-        assertEquals(listOf("p2", "p1"), small.map { it.id })
+    fun theCarouselIsTheMostLookedUpGamesInRankOrderAndHoldsStill() {
+        val games = listOf(
+            game("old", "Classic Hit", 1995),
+            game("new", "New Hit", 2025),
+            game("mid", "Mid Hit", 2015),
+        )
+        val stats = mapOf(
+            "classic hit" to WikiStat(9_000, "Classic Hit", 1995),
+            "new hit" to WikiStat(20_000, "New Hit", 2025),
+            "mid hit" to WikiStat(5_000, "Mid Hit", 2015),
+        )
+        val ranked = PopularRanking.rank(games, stats)
+        val first = PopularRanking.mostPopular(ranked, 2).map { it.id }
+        assertEquals(listOf("new", "old"), first)
+        assertEquals(first, PopularRanking.mostPopular(PopularRanking.rank(games, stats), 2).map { it.id })
     }
 }

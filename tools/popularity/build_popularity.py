@@ -6,8 +6,9 @@ app downloads one small file instead of making hundreds of requests on the devic
 
 Catalog titles come from the same places the app's catalog does:
   - OpenVGDB (the bundled app/src/main/assets/openvgdb.zip): retro consoles
-  - libretro-thumbnails box-art lists: PS2, PS3, Xbox 360, Dreamcast, 3DS, Wii U, Vita
+  - libretro-thumbnails box-art lists: PS2, Dreamcast, 3DS, Wii U, Vita
   - titledb (US.en.json): Switch and Switch 2
+  - consoles.json (tools/consoles): PS3, Xbox 360, Switch 2, from Wikipedia
 
 Standard library only. Usage:
   build_popularity.py --out data/popularity.json [--limit N]
@@ -129,6 +130,21 @@ def libretro_titles():
                 titles.append(title)
                 count += 1
         log(f"libretro {repo}: {count} titles")
+    return titles
+
+
+def console_titles():
+    """Games of the consoles catalogued from Wikipedia (tools/consoles), from the published file."""
+    repo = os.environ.get("GITHUB_REPOSITORY")
+    if not repo:
+        return []
+    try:
+        doc = json.loads(http_get(f"https://raw.githubusercontent.com/{repo}/data/consoles.json", timeout=120))
+    except Exception as e:  # not published yet, or unreachable: the other sources still count
+        log(f"consoles.json: {e}")
+        return []
+    titles = [g["title"] for games in doc.get("consoles", {}).values() for g in games if g.get("title")]
+    log(f"consoles.json: {len(titles)} titles")
     return titles
 
 
@@ -287,7 +303,7 @@ def main():
     args = ap.parse_args()
 
     started = time.time()
-    all_titles = openvgdb_titles() + libretro_titles() + switch_titles()
+    all_titles = openvgdb_titles() + libretro_titles() + switch_titles() + console_titles()
     unique = {}
     for t in all_titles:
         unique.setdefault(dedupe_key(t), t)

@@ -11,6 +11,7 @@ on:
     paths:
       - "tools/popularity/**"
       - ".github/workflows/popularity.yml"
+      - ".github/scripts/publish-data.sh"
 
 permissions:
   contents: write
@@ -42,16 +43,25 @@ jobs:
           curl -sfL -o previous.json "https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/data/popularity.json" || rm -f previous.json
           python -I tools/popularity/build_popularity.py --out out/popularity.json --previous previous.json
 
+      - uses: actions/upload-artifact@v4
+        with:
+          name: popularity
+          path: out/popularity.json
+
+  # Only one job writes the data branch at a time: the weekly jobs all publish there.
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    concurrency:
+      group: data-branch
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: popularity
+          path: out
       - name: Publish to the data branch
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          mkdir publish && cp out/popularity.json publish/
-          cd publish
-          git init -q -b data
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add popularity.json
-          git commit -q -m "Popularity, $(date -u +%Y-%m-%d)"
-          # One commit, replaced each week: the branch holds only the latest file.
-          git push -q -f "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" data
+        run: .github/scripts/publish-data.sh "Popularity, $(date -u +%Y-%m-%d)" out/popularity.json

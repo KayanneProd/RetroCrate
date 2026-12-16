@@ -14,8 +14,9 @@ import kotlinx.coroutines.withContext
 import okhttp3.Request
 import java.util.concurrent.TimeUnit
 
-// Catalog source for the popular consoles OpenVGDB has no metadata for (PS2, PS3, Xbox 360, Dreamcast,
-// Wii U, 3DS, Vita). Each of these has a libretro-thumbnails repo, and that repo's Named_Boxarts directory is a
+// Catalog source for the popular consoles OpenVGDB has no metadata for (PS2, Dreamcast, Wii U, 3DS,
+// Vita); PS3, Xbox 360 and Switch 2, which libretro barely covers, come from WikipediaConsoleCatalog.
+// Each of these has a libretro-thumbnails repo, and that repo's Named_Boxarts directory is a
 // complete, art-backed title list: every filename is a No-Intro/Redump game name with its region,
 // and points straight at the box art. So listing that directory gives us a browsable, searchable,
 // downloadable catalog with art — without any metadata DB. There are no descriptions/genres for
@@ -31,8 +32,6 @@ object LibretroCatalogSource {
     // Consoles catalogued from libretro (no OpenVGDB metadata).
     val PLATFORMS: List<Platform> = listOf(
         Platform.PS2,
-        Platform.PS3,
-        Platform.XBOX_360,
         Platform.DREAMCAST,
         Platform.NINTENDO_3DS,
         Platform.WII_U,

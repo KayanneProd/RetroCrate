@@ -66,7 +66,6 @@ class HomeViewModel : ViewModel() {
     }
 
     fun refresh() {
-        repository.reshuffleFeatured()
         viewModelScope.launch {
             repository.ensureLoaded()
         }

@@ -4,7 +4,6 @@ import android.content.Context
 import android.util.Log
 import com.kayanne.retrocrate.data.persistence.CatalogStore
 import com.kayanne.retrocrate.data.persistence.SettingsStore
-import com.kayanne.retrocrate.data.source.FranchiseBuilder
 import com.kayanne.retrocrate.data.source.RomMatcher
 import com.kayanne.retrocrate.data.source.RomSource
 import com.kayanne.retrocrate.data.source.CatalogQuality
@@ -12,8 +11,11 @@ import com.kayanne.retrocrate.data.source.ddl.HosterLinks
 import com.kayanne.retrocrate.data.source.debrid.PublicTrackers
 import com.kayanne.retrocrate.data.source.TitleSearch
 import com.kayanne.retrocrate.data.source.isEnglishRegion
+import com.kayanne.retrocrate.data.source.consoles.WikipediaConsoleCatalog
 import com.kayanne.retrocrate.data.source.libretro.LibretroCatalogSource
-import com.kayanne.retrocrate.data.source.popularity.FeaturedPicker
+import com.kayanne.retrocrate.data.source.series.CatalogCollections
+import com.kayanne.retrocrate.data.source.series.GameSeries
+import com.kayanne.retrocrate.data.source.series.SeriesCollections
 import com.kayanne.retrocrate.data.source.popularity.PopularRanking
 import com.kayanne.retrocrate.data.source.popularity.WikipediaPopularity
 import com.kayanne.retrocrate.data.source.openvgdb.OpenVgdbSource
@@ -23,6 +25,7 @@ import com.kayanne.retrocrate.data.source.vimms.VimmsDownloadSource
 import com.kayanne.retrocrate.domain.model.Game
 import com.kayanne.retrocrate.domain.model.GameCollection
 import com.kayanne.retrocrate.domain.model.Platform
+import com.kayanne.retrocrate.domain.model.isSwitchFamily
 import com.kayanne.retrocrate.domain.repository.GameRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -106,14 +109,14 @@ object GameCatalogRepository : GameRepository {
     val filteredCatalog: StateFlow<List<Game>> =
         combine(_catalog, SettingsStore.filters, quality) { games, filters, quality ->
             games.filter { game ->
-                (!filters.englishOnly || isEnglishRegion(game.sources.firstOrNull()?.region)) &&
+                (!filters.englishOnly || (isEnglishRegion(game.sources.firstOrNull()?.region) && !quality.isRegionalCopy(game))) &&
                     (!filters.hideShovelware || !quality.isShovelware(game))
             }
         }.flowOn(Dispatchers.Default)
             .stateIn(bgScope, SharingStarted.Eagerly, emptyList())
 
     val browsablePlatforms: List<Platform>
-        get() = (OpenVgdbSource.SUPPORTED_PLATFORMS + LibretroCatalogSource.PLATFORMS + Platform.SWITCH + Platform.SWITCH_2)
+        get() = (OpenVgdbSource.SUPPORTED_PLATFORMS + LibretroCatalogSource.PLATFORMS + WikipediaConsoleCatalog.PLATFORMS + Platform.SWITCH)
             .distinct().sortedBy { it.ordinal }
 
     fun initialize(context: Context) {
@@ -132,6 +135,7 @@ object GameCatalogRepository : GameRepository {
             // Group B (PS2/Dreamcast/Wii U/3DS/Vita) catalogs are cached from libretro; load whatever's
             // already cached now (instant, local). Missing ones are fetched in the background refresh.
             libretroGames = loadLibretroCached()
+            appContext?.let { WikipediaConsoleCatalog.loadCached(it) }
 
             val cached = supported.associateWith { CatalogStore.load(it) }
             val allCached = cached.values.all { it != null && it.isNotEmpty() }
@@ -184,9 +188,15 @@ object GameCatalogRepository : GameRepository {
         // — if a title already exists in the retro catalog it isn't a "new" game. Keeps New Arrivals
         // about genuinely new releases, not 20-year-old games re-listed with a recent eShop date.
         val switchNew = switchGames.filter { RomMatcher.normalizeTitle(it.title) !in retroTitles }
+        // Wikipedia's list for Switch 2 also names Switch games that run on it, and games titledb
+        // already has: titledb's entry (with its title id, which finds the download) wins.
+        val switchTitles = switchNew.mapTo(HashSet()) { RomMatcher.normalizeTitle(it.title) }
+        val consoleGames = WikipediaConsoleCatalog.games.value.filter {
+            !it.platform.isSwitchFamily || RomMatcher.normalizeTitle(it.title) !in switchTitles
+        }
         // distinctBy id: two OpenVGDB titles can slugify to the same id (e.g. "X: Y" vs "X - Y"),
         // and a duplicate key crashes any LazyColumn/Row/Grid that shows them (e.g. Search).
-        _catalog.value = (retroGames + libretroGames + switchNew).distinctBy { it.id }
+        _catalog.value = (retroGames + libretroGames + switchNew + consoleGames).distinctBy { it.id }
     }
 
     private fun kickOffBackgroundRefresh() {
@@ -194,6 +204,12 @@ object GameCatalogRepository : GameRepository {
             bgScope.launch { WikipediaPopularity.refresh(context) }
             bgScope.launch { HosterLinks.refresh(context) }
             bgScope.launch { PublicTrackers.refresh(context) }
+            bgScope.launch { GameSeries.refresh(context) }
+            bgScope.launch {
+                val before = WikipediaConsoleCatalog.games.value
+                WikipediaConsoleCatalog.refresh(context)
+                if (WikipediaConsoleCatalog.games.value !== before) publishCatalog()
+            }
         }
         bgScope.launch { refreshExternalReleases() }
         bgScope.launch { refreshLibretroCatalogs() }
@@ -283,47 +299,13 @@ object GameCatalogRepository : GameRepository {
 
     private fun currentYear(): Int = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
 
-    // The carousel remembers what it showed (across launches), so each visit to Home brings games
-    // you haven't just seen. A new seed is drawn per visit; within a visit the picks stay put.
-    private data class FeaturedSeed(val nonce: Long, val exclude: Set<String>)
-
-    private val featuredSeed = MutableStateFlow(FeaturedSeed(Random.nextLong(), emptySet()))
-    @Volatile private var lastFeatured: List<String> = emptyList()
-    private val featuredHistory = ArrayDeque<String>()
-
-    private fun prefs() = appContext?.getSharedPreferences("featured", Context.MODE_PRIVATE)
-
-    fun reshuffleFeatured() {
-        synchronized(featuredHistory) {
-            if (featuredHistory.isEmpty()) {
-                prefs()?.getString(KEY_FEATURED_HISTORY, null)?.split(',')?.filter { it.isNotBlank() }
-                    ?.let { featuredHistory.addAll(it) }
-            }
-            // What the last visit showed is now "seen". Keep about three visits' worth.
-            for (id in lastFeatured) {
-                featuredHistory.remove(id)
-                featuredHistory.addFirst(id)
-            }
-            while (featuredHistory.size > FEATURED_COUNT * 3) featuredHistory.removeLast()
-            prefs()?.edit()?.putString(KEY_FEATURED_HISTORY, featuredHistory.joinToString(","))?.apply()
-            featuredSeed.value = FeaturedSeed(Random.nextLong(), featuredHistory.toSet())
-        }
-    }
-
-    // The carousel: what's popular now, a trending classic, a brand-new release, in turn.
+    // The carousel: the most looked-up games in the catalog right now, in rank order. It only changes
+    // when the weekly popularity numbers do. Before the first popularity file arrives (a first
+    // launch offline), the newest releases stand in so Home never opens on an empty banner.
     override fun observeFeatured(): Flow<List<Game>> =
-        combine(filteredCatalog, ranked, featuredSeed) { games, ranked, seed ->
-            val year = currentYear()
-            val withSource = ranked.filter { it.game.sources.isNotEmpty() }
-            val newest = newArrivalsFrom(games.filter { it.boxArtUrl != null && it.sources.isNotEmpty() }, 16)
-            val pools = listOf(
-                PopularRanking.popularNow(withSource, year, 12),
-                PopularRanking.trendingClassics(withSource, year, 12),
-                newest,
-            )
-            val picked = FeaturedPicker.pick(pools, seed.exclude, FEATURED_COUNT, Random(seed.nonce))
-            lastFeatured = picked.map { it.id }
-            picked
+        combine(filteredCatalog, ranked) { games, ranked ->
+            val top = PopularRanking.mostPopular(ranked.filter { it.game.sources.isNotEmpty() && it.game.boxArtUrl != null }, FEATURED_COUNT)
+            top.ifEmpty { newArrivalsFrom(games.filter { it.boxArtUrl != null && it.sources.isNotEmpty() }, FEATURED_COUNT) }
         }.flowOn(Dispatchers.Default)
 
     // The full catalog carries the whole Switch library (so search and collections are complete), so
@@ -357,17 +339,21 @@ object GameCatalogRepository : GameRepository {
         filteredCatalog.map { games -> games.filter { it.platform == platform }.take(RAIL_COUNT) }
             .flowOn(Dispatchers.Default)
 
-    // Franchise collections, derived from the catalog (see FranchiseBuilder) and recomputed when the
-    // catalog changes (e.g. after a titledb refresh). Cached so building only runs while observed.
-    val collections: StateFlow<List<GameCollection>> = filteredCatalog
-        .map { FranchiseBuilder.build(it) }
-        .flowOn(Dispatchers.Default)
-        .stateIn(bgScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    // Collections are the catalog's real game series (see SeriesCollections), rebuilt when the catalog
+    // or the series data changes.
+    private val catalogCollections: StateFlow<CatalogCollections> =
+        combine(filteredCatalog, GameSeries.index) { games, index -> SeriesCollections.build(games, index) }
+            .flowOn(Dispatchers.Default)
+            .stateIn(bgScope, SharingStarted.Eagerly, CatalogCollections.EMPTY)
+
+    val collections: StateFlow<List<GameCollection>> = catalogCollections
+        .map { it.collections }
+        .stateIn(bgScope, SharingStarted.Eagerly, emptyList())
 
     fun observeCollections(): Flow<List<GameCollection>> = collections
 
-    fun collectionMembers(keyword: String): List<Game> =
-        FranchiseBuilder.members(filteredCatalog.value, keyword)
+    fun collectionMembers(id: String): List<Game> =
+        catalogCollections.value.members[id] ?: catalogCollections.value.members[RomMatcher.normalizeTitle(id)].orEmpty()
 
     fun observeTopGenres(limit: Int): Flow<List<String>> =
         filteredCatalog.map { games ->
@@ -418,7 +404,6 @@ object GameCatalogRepository : GameRepository {
         _catalog.map { games -> games.find { it.id == id } ?: liveResults[id] }
 
     private const val FEATURED_COUNT = 8
-    private const val KEY_FEATURED_HISTORY = "history"
     private const val RAIL_COUNT = 18
     private const val MAX_LIVE_RESULTS = 60
 

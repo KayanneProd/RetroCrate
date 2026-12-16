@@ -1,6 +1,7 @@
 package com.kayanne.retrocrate.data.source.popularity
 
 import com.kayanne.retrocrate.data.source.LibretroThumbnails
+import com.kayanne.retrocrate.data.source.consoles.WikipediaConsoleCatalog
 import com.kayanne.retrocrate.data.source.libretro.LibretroCatalogSource
 import com.kayanne.retrocrate.data.source.openvgdb.OpenVgdbSource
 import org.junit.Assert.assertEquals
@@ -20,8 +21,9 @@ class CatalogSourcesManifestTest {
     private fun expected(): String {
         val systems = OpenVgdbSource.SYSTEM_SHORT_NAMES
         val repos = LibretroCatalogSource.PLATFORMS.mapNotNull { LibretroThumbnails.REPO_FOR[it] }
+        val consoles = WikipediaConsoleCatalog.PLATFORMS.map { it.displayName }
         fun list(items: List<String>) = items.joinToString(",\n    ", "[\n    ", "\n  ]") { "\"$it\"" }
-        return "{\n  \"openvgdbSystems\": ${list(systems)},\n  \"libretroRepos\": ${list(repos)}\n}\n"
+        return "{\n  \"openvgdbSystems\": ${list(systems)},\n  \"libretroRepos\": ${list(repos)},\n  \"wikipediaConsoles\": ${list(consoles)}\n}\n"
     }
 
     @Test

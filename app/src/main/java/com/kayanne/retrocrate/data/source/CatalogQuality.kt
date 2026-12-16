@@ -18,11 +18,21 @@ import kotlin.math.ln
 class CatalogQuality private constructor(
     private val mills: Set<String>,
     private val stats: Map<String, WikiStat>,
+    // Games that are another region's copy of a game the catalog also has from a better region.
+    private val regionalCopies: Set<String> = emptySet(),
 ) {
 
     fun hasArticle(game: Game): Boolean = stats.containsKey(RomMatcher.normalizeTitle(game.title))
 
     fun isMill(publisher: String?): Boolean = publisherKey(publisher)?.let { it in mills } ?: false
+
+    /**
+     * True for a game the catalog also has from a better region under another name: "Canis Canem
+     * Edit (Europe, Australia)" when "Bully (USA)" is there. Wikipedia sends both titles to the same
+     * article, which is how they're known to be one game. Two releases from the same region that
+     * share an article (Pokémon Red and Blue) are both kept.
+     */
+    fun isRegionalCopy(game: Game): Boolean = game.id in regionalCopies
 
     fun isShovelware(game: Game): Boolean =
         game.platform.isSwitchFamily && isMill(game.publisher) && !hasArticle(game)
@@ -49,19 +59,41 @@ class CatalogQuality private constructor(
 
         fun from(games: List<Game>, stats: Map<String, WikiStat>): CatalogQuality {
             if (stats.isEmpty()) return CatalogQuality(emptySet(), stats)
+            val copies = regionalCopies(games, stats)
             val byPublisher = games.asSequence()
                 .filter { it.platform.isSwitchFamily }
                 .mapNotNull { game -> publisherKey(game.publisher)?.let { it to game } }
                 .groupBy({ it.first }, { it.second })
             val total = byPublisher.values.sumOf { it.size }
-            if (total == 0) return CatalogQuality(emptySet(), stats)
+            if (total == 0) return CatalogQuality(emptySet(), stats, copies)
             fun articles(list: List<Game>) = list.count { stats.containsKey(RomMatcher.normalizeTitle(it.title)) }
             val counts = byPublisher.mapValues { (_, list) -> list.size to articles(list) }
             val share = counts.values.sumOf { it.second }.toDouble() / total
-            if (share <= 0.0 || share >= 1.0) return CatalogQuality(emptySet(), stats)
+            if (share <= 0.0 || share >= 1.0) return CatalogQuality(emptySet(), stats, copies)
             val mills = counts.filter { (_, c) -> binomialLowerTail(c.second, c.first, share) < SIGNIFICANCE }.keys
-            return CatalogQuality(mills, stats)
+            return CatalogQuality(mills, stats, copies)
         }
+
+        // Per console, games whose titles lead to the same Wikipedia article; within each group,
+        // every copy from a less preferred region than the best one there.
+        private fun regionalCopies(games: List<Game>, stats: Map<String, WikiStat>): Set<String> {
+            val groups = HashMap<Pair<Any, String>, MutableList<Game>>()
+            for (game in games) {
+                val article = stats[RomMatcher.normalizeTitle(game.title)]?.article ?: continue
+                groups.getOrPut(game.platform to article) { ArrayList(1) }.add(game)
+            }
+            val out = HashSet<String>()
+            for (group in groups.values) {
+                if (group.size < 2) continue
+                val best = group.minOf { regionRankOf(it) }
+                group.filter { regionRankOf(it) > best }.mapTo(out) { it.id }
+            }
+            return out
+        }
+
+        private fun regionRankOf(game: Game): Int =
+            game.sources.firstOrNull()?.region?.takeIf { it.isNotBlank() }
+                ?.let { RomMatcher.regionRank("($it)") } ?: 2
 
         internal fun publisherKey(publisher: String?): String? =
             publisher?.lowercase()?.replace(Regex("[^\\p{L}\\p{N}]+"), " ")?.trim()?.takeIf { it.isNotEmpty() }
