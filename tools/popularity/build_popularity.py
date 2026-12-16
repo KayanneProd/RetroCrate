@@ -41,6 +41,11 @@ def catalog_sources():
 
 TITLEDB_URL = "https://raw.githubusercontent.com/blawar/titledb/master/US.en.json"
 WIKI_API = "https://en.wikipedia.org/w/api.php"
+# Wikimedia's page-view service. Asking the query API for views in bulk (prop=pageviews) gets
+# throttled: most pages come back with empty counts. This endpoint is built for it.
+PAGEVIEWS_API = "https://wikimedia.org/api/rest_v1/metrics/pageviews/per-article/en.wikipedia/all-access/user"
+DAYS = 30
+VIEW_WORKERS = 4    # parallel page-view requests; Wikimedia allows far more, this stays polite
 USER_AGENT = "RetroCrate-popularity/1.0 (weekly batch job for a personal game catalog app)"
 
 ENGLISH_REGION_WORDS = ("usa", "world", "europe", "australia", "canada", "uk", "united kingdom", "united states")
@@ -176,18 +181,17 @@ def parse(body, requested):
             stats[title] = None
             not_a_game.append(title)
             continue
-        views = sum(v or 0 for v in (page.get("pageviews") or {}).values())
-        stats[title] = {"views": views, "article": resolved, "year": year_in(description)}
+        stats[title] = {"article": resolved, "year": year_in(description)}
     return stats, not_a_game
 
 
 def query(titles):
     params = urllib.parse.urlencode({
         "action": "query", "format": "json", "formatversion": "2", "redirects": "1",
-        "prop": "pageviews|description", "pvipdays": "30", "maxlag": "5",
+        "prop": "description", "maxlag": "5",
         "titles": "|".join(titles),
     })
-    for attempt in range(6):
+    for attempt in range(8):
         try:
             body = json.loads(http_get(f"{WIKI_API}?{params}"))
             if body.get("error", {}).get("code") == "maxlag":
@@ -204,8 +208,50 @@ def query(titles):
     raise RuntimeError("Wikipedia unreachable")
 
 
+def views_window(today=None):
+    """The last DAYS full days, as the page-view API's YYYYMMDD start and end."""
+    end = (today or datetime.datetime.now(datetime.timezone.utc).date()) - datetime.timedelta(days=1)
+    start = end - datetime.timedelta(days=DAYS - 1)
+    return start.strftime("%Y%m%d"), end.strftime("%Y%m%d")
+
+
+def sum_views(body):
+    return sum(item.get("views") or 0 for item in (body.get("items") or []))
+
+
+def article_views(article, window):
+    name = urllib.parse.quote(article.replace(" ", "_"), safe="")
+    url = f"{PAGEVIEWS_API}/{name}/daily/{window[0]}/{window[1]}"
+    for attempt in range(8):
+        try:
+            return sum_views(json.loads(http_get(url)))
+        except urllib.error.HTTPError as e:
+            if e.code == 404:  # no views recorded in the window
+                return 0
+            wait = int(e.headers.get("Retry-After") or 0) or 2 * (attempt + 1)
+            time.sleep(wait)
+        except Exception:
+            time.sleep(2 * (attempt + 1))
+    log(f"no page views for {article}")
+    return None
+
+
+def add_views(stats):
+    """Fills in each game's views, one request per distinct article."""
+    from concurrent.futures import ThreadPoolExecutor
+    window = views_window()
+    articles = sorted({s["article"] for s in stats.values()})
+    with ThreadPoolExecutor(VIEW_WORKERS) as pool:
+        views = dict(zip(articles, pool.map(lambda a: article_views(a, window), articles)))
+    failed = sum(1 for v in views.values() if v is None)
+    log(f"page views for {len(articles)} articles ({failed} failed)")
+    for s in stats.values():
+        s["views"] = views.get(s["article"]) or 0
+    return stats
+
+
 def lookup(titles):
-    """One request at a time, as Wikimedia asks of API clients. Time doesn't matter here."""
+    """Resolves titles to video-game articles, one request at a time as Wikimedia asks."""
     stats, not_a_game = {}, []
     batches = [titles[i:i + BATCH] for i in range(0, len(titles), BATCH)]
     for i, batch in enumerate(batches, 1):
@@ -225,10 +271,19 @@ def lookup(titles):
     return stats
 
 
+def previous_count(path):
+    try:
+        with open(path, encoding="utf-8") as f:
+            return len(json.load(f).get("stats") or {})
+    except (OSError, ValueError, TypeError):
+        return 0
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", required=True)
     ap.add_argument("--limit", type=int, default=0, help="only look up the first N titles (testing)")
+    ap.add_argument("--previous", help="the currently published file; fail rather than publish one far thinner")
     args = ap.parse_args()
 
     started = time.time()
@@ -241,15 +296,19 @@ def main():
         titles = titles[: args.limit]
     log(f"{len(titles)} unique titles to look up")
 
-    stats = lookup(titles)
+    stats = add_views(lookup(titles))
     # Every game found is kept: the app ranks them, and "has an article about a video game" is
     # itself a useful, ever-current signal.
     kept = {t: s for t, s in stats.items() if s["views"] > 0}
     out = {
         "generatedAt": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-        "days": 30,
+        "days": DAYS,
         "stats": dict(sorted(kept.items(), key=lambda kv: -kv[1]["views"])),
     }
+    previous = previous_count(args.previous)
+    if previous and not args.limit and len(kept) < previous / 2:
+        log(f"Only {len(kept)} games kept against {previous} last time; keeping the published file.")
+        sys.exit(1)
     os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
     with open(args.out, "w", encoding="utf-8") as f:
         json.dump(out, f, ensure_ascii=False, separators=(",", ":"))

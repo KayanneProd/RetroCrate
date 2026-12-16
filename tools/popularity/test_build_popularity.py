@@ -25,16 +25,26 @@ class ParseTest(unittest.TestCase):
         self.assertIn("Cool World", self.not_a_game)
         self.assertEqual("Cool World (SNES video game)", self.stats["Cool World (video game)"]["article"])
 
-    def test_follows_redirects_and_reads_views_and_year(self):
+    def test_follows_redirects_and_reads_the_year(self):
         mk = self.stats["Mario Kart 8 Deluxe"]
         self.assertEqual("Mario Kart 8", mk["article"])
         self.assertEqual(2014, mk["year"])
-        self.assertEqual(23853, self.stats["Chrono Trigger"]["views"])
 
     def test_superheroes_and_lists_are_not_games(self):
         self.assertIsNone(self.stats["Superman"])
         self.assertIsNone(self.stats["Superman (video game)"])
         self.assertIsNotNone(self.stats["Superman 64"])
+
+
+class ViewsTest(unittest.TestCase):
+    def test_sums_the_daily_counts(self):
+        body = {"items": [{"views": 120}, {"views": 30}, {"views": None}]}
+        self.assertEqual(150, bp.sum_views(body))
+        self.assertEqual(0, bp.sum_views({}))
+
+    def test_window_is_the_last_thirty_full_days(self):
+        import datetime
+        self.assertEqual(("20261116", "20261215"), bp.views_window(datetime.date(2026, 12, 16)))
 
 
 class CatalogTest(unittest.TestCase):
