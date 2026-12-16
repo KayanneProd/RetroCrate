@@ -9,6 +9,11 @@ lower the bar.
 > controller (Retroid Pocket 5, 1080p AMOLED).
 > Four pillars, in priority order when they conflict: **Accessibility → Usability → Clarity → Delight.**
 
+**RetroCrate is a store, not a launcher.** It finds and downloads games into the folders your
+launcher (ES-DE, RetroArch, the RP5 front end) already watches. The UI never implies you can play
+from here: no "Play", "Continue", "Jump back in", or playtime. The payoff of a finished download
+is "it's on your device, in the right folder, ready for your launcher."
+
 ---
 
 ## 1. The four pillars

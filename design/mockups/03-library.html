@@ -45,6 +45,6 @@
   ];
   document.getElementById("grid").innerHTML = items.map(([k, o]) => cap(k, { h: 140, ...o })).join("");
   document.body.insertAdjacentHTML("afterbegin", topbar("Library"));
-  document.body.insertAdjacentHTML("beforeend", hints([["A", "Open"], ["X", "Filter"], ["Y", "Sort"], ["B", "Back"]]));
+  document.body.insertAdjacentHTML("beforeend", hints([["A", "Details"], ["X", "Filter"], ["Y", "Sort"], ["B", "Back"]]));
 </script>
 </body></html>

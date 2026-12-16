@@ -34,7 +34,7 @@
   </section>
 
   <section class="rails">
-    <div class="rail-h"><h3>Jump back in</h3><span class="more">Recently downloaded</span></div>
+    <div class="rail-h"><h3>New arrivals</h3><span class="more">Added to the catalog this week</span></div>
     <div class="rail" id="rail"></div>
     <div class="shelf-fade"></div>
   </section>
@@ -45,7 +45,8 @@
   document.getElementById("details").innerHTML = ICON.info + "Details";
   document.getElementById("wish").innerHTML = ICON.heart;
   document.getElementById("rail").innerHTML =
-    ["oot", "sotn", "smetroid", "sonic2", "fusion", "earthbound", "sor2"].map(k => cap(k, { h: 120, owned: true })).join("");
+    [["oot", {}], ["sotn", { owned: true }], ["smetroid", {}], ["sonic2", {}], ["fusion", { owned: true }], ["earthbound", {}], ["sor2", {}]]
+      .map(([k, o]) => cap(k, { h: 120, ...o })).join("");
   document.body.insertAdjacentHTML("afterbegin", topbar("Home"));
   document.body.insertAdjacentHTML("beforeend", hints([["A", "Install"], ["X", "Wishlist"], ["Y", "Search"], ["B", "Back"]]));
 </script>

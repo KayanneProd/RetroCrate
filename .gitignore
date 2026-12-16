@@ -32,8 +32,6 @@ desktop.ini
 
 # --- Logs ---
 *.log
-CLAUDE.md
-LLM-CONTEXT.md
 
 # --- Stray Node artifacts (not part of this Android project) ---
 node_modules/

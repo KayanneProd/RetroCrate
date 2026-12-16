@@ -64,8 +64,8 @@
   document.getElementById("stop").innerHTML = ICON.stop + "Stop";
   document.getElementById("q1").innerHTML = row("earthbound", "Super Nintendo · 4 MB · Vimm's Lair", `<span class="pillbtn">#1</span>`);
   document.getElementById("q2").innerHTML = row("oot", "Nintendo 64 · 32 MB · Vimm's Lair", `<span class="pillbtn">#2</span>`);
-  document.getElementById("d1").innerHTML = row("sotn", "PlayStation · 540 MB · extracted", `<span class="ok">${ICON.check}Ready</span>`);
+  document.getElementById("d1").innerHTML = row("sotn", "PlayStation · 540 MB · in /ROMs/psx", `<span class="ok">${ICON.check}Ready for your launcher</span>`);
   document.getElementById("d2").innerHTML = row("goldeneye", "Couldn't reach Vimm's Lair", `<span class="pillbtn" style="color:var(--text)">Retry</span>`);
-  document.body.insertAdjacentHTML("beforeend", hints([["A", "Open"], ["X", "Stop"], ["B", "Back"]]));
+  document.body.insertAdjacentHTML("beforeend", hints([["A", "Details"], ["X", "Stop"], ["B", "Back"]]));
 </script>
 </body></html>
