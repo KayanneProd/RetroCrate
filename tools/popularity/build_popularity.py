@@ -68,6 +68,9 @@ def is_english(region):
 
 COMMA_ARTICLE = re.compile(r"^(.*?),\s*(The|A|An)(\s+-\s+.*)?$")
 TRADEMARKS = re.compile(r"[\u2122\u00ae\u00a9]")
+INVALID_IN_TITLE = re.compile(r"[|#<>\[\]{}_]")
+# Errors that mean "slow down and ask again". Any other error is about the request itself.
+TRANSIENT = ("maxlag", "ratelimited", "readonly", "internal_api_error")
 
 
 def wiki_title(title):
@@ -78,6 +81,8 @@ def wiki_title(title):
     if m:
         t = f"{m.group(2)} {m.group(1)}{m.group(3) or ''}"
     t = re.sub(r"\s+-\s+", ": ", t)
+    # Characters no Wikipedia title can hold; "|" would even split one title into two in a request.
+    t = INVALID_IN_TITLE.sub(" ", t)
     return re.sub(r"\s+", " ", t).strip()
 
 
@@ -235,8 +240,19 @@ def query(titles):
             # Any error (maxlag, ratelimited, ...) or an answer without results means "ask again
             # later", never "these games have no article": reading it that way once dropped most of
             # the catalog without a word.
-            if body.get("error") or "query" not in body:
-                code = (body.get("error") or {}).get("code", "no results")
+            code = (body.get("error") or {}).get("code")
+            if code and not any(code.startswith(t) for t in TRANSIENT):
+                # Something in the request itself (a title Wikipedia can't read): halve the batch until
+                # the one title it can't take is alone, and count only that one as not found.
+                log(f"Wikipedia said {code} for a batch of {len(titles)}")
+                if len(titles) == 1:
+                    return {titles[0]: None}, []
+                half = len(titles) // 2
+                a, a_other = query(titles[:half])
+                b, b_other = query(titles[half:])
+                return {**a, **b}, a_other + b_other
+            if code or "query" not in body:
+                code = code or "no results"
                 wait = 5 * (attempt + 1)
                 log(f"Wikipedia said {code}; waiting {wait}s")
                 time.sleep(wait)

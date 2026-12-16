@@ -69,6 +69,26 @@ class QueryTest(unittest.TestCase):
         self.assertEqual("Halo 3", stats["Halo 3"]["article"])
 
 
+    def test_a_title_wikipedia_cant_take_is_set_aside_alone(self):
+        def fake_get(url, **kw):
+            import urllib.parse as up
+            titles = up.parse_qs(up.urlparse(url).query)["titles"][0].split("|")
+            if any(t == "Bad" for t in titles):
+                return json.dumps({"error": {"code": "invalidtitle"}}).encode()
+            return json.dumps({"query": {"pages": [{"title": t, "description": "2007 video game"} for t in titles]}}).encode()
+        real_get, real_sleep = bp.http_get, bp.time.sleep
+        bp.http_get, bp.time.sleep = fake_get, (lambda s: None)
+        try:
+            stats, _ = bp.query(["Halo 3", "Bad", "Portal", "Fable"])
+        finally:
+            bp.http_get, bp.time.sleep = real_get, real_sleep
+        self.assertIsNone(stats["Bad"])
+        self.assertEqual({"Halo 3", "Portal", "Fable"}, {t for t, s in stats.items() if s})
+
+    def test_a_pipe_in_a_name_never_splits_the_request(self):
+        self.assertNotIn("|", bp.wiki_title("Ys I | II Chronicles"))
+
+
 class RemakeTest(unittest.TestCase):
     def test_a_remake_gets_its_own_article(self):
         stats = {"The Legend of Zelda: Ocarina of Time": {"article": "The Legend of Zelda: Ocarina of Time", "year": 1998}}
