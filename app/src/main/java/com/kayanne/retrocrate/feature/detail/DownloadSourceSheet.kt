@@ -216,8 +216,8 @@ internal fun SourcePanel(
                 is DownloadPicker.Sources -> SourcesStep(state.sources, state.hint, onAuto, onSourceSelected, first, extra = state.extra)
                 is DownloadPicker.Loading -> LoadingStep(state.source, first, onStepBack)
                 is DownloadPicker.Candidates -> CandidatesStep(state.source, state.items, onCandidateSelected, onStepBack, first)
-                is DownloadPicker.NxbrewGames -> NxbrewGamesStep(state.games, onNxbrewGameSelected, onStepBack, first)
-                is DownloadPicker.NxbrewFiles -> NxbrewFilesStep(state.game, state.files, onNxbrewFileSelected, onStepBack, first)
+                is DownloadPicker.NxbrewGames -> NxbrewGamesStep(state.games, onNxbrewGameSelected, onStepBack, first, state.hint)
+                is DownloadPicker.NxbrewFiles -> NxbrewFilesStep(state.game, state.files, onNxbrewFileSelected, onStepBack, first, state.hint)
                 is DownloadPicker.Empty -> EmptyStep(state.source, onStepBack, first)
             }
         }
@@ -349,8 +349,15 @@ private fun CandidatesStep(
 }
 
 @Composable
-private fun NxbrewGamesStep(games: List<NxbrewGame>, onGameSelected: (NxbrewGame) -> Unit, onStepBack: () -> Unit, first: FocusRequester) {
-    BackHeader("Which game?", "NXBrew listed more than one match.", onStepBack)
+private fun NxbrewGamesStep(
+    games: List<NxbrewGame>,
+    onGameSelected: (NxbrewGame) -> Unit,
+    onStepBack: () -> Unit,
+    first: FocusRequester,
+    hint: String? = null,
+) {
+    // [hint]: why this step opened by itself (Auto found no direct source).
+    BackHeader("Which game?", hint ?: "NXBrew listed more than one match.", onStepBack)
     LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 6.dp)) {
         games.forEachIndexed { i, game ->
             item(key = game.pageUrl) {
@@ -374,8 +381,10 @@ private fun NxbrewFilesStep(
     onFileSelected: (NxbrewFile) -> Unit,
     onStepBack: () -> Unit,
     first: FocusRequester,
+    hint: String? = null,
 ) {
-    BackHeader(game.title, "Base game, an update, or DLC. Each opens an ad page, then unlocks through debrid.", onStepBack)
+    val about = "Base game, an update, or DLC. Each opens an ad page, then unlocks through debrid."
+    BackHeader(game.title, hint?.let { "$it $about" } ?: about, onStepBack)
     // Only worth showing the region per group when the page actually offers more than one.
     val showRegion = files.map { it.region }.distinct().size > 1
     LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 6.dp)) {

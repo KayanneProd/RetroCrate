@@ -113,7 +113,29 @@ class GameDetailViewModel(
             val game = uiState.filterIsInstance<GameDetailUiState.Loaded>().first().game
             runCatching { InternetArchiveSource.warm(game.platform) }
         }
+        // NXBrew answers slowly (tens of seconds a page right now); look the game up while the
+        // player reads, so the picker and Auto's fallback find it already there.
+        viewModelScope.launch(Dispatchers.IO) {
+            val game = uiState.filterIsInstance<GameDetailUiState.Loaded>().first().game
+            if (offersNxbrew(game)) runCatching { NxbrewSource.prefetch(game.title, game.platform) }
+        }
+        // Auto found no direct source: NXBrew's files for the game, if it has them, rather than a
+        // dead end. (Its links need one human tap, so Auto can't take them by itself.)
+        viewModelScope.launch {
+            DownloadCoordinator.downloads.collect { downloads ->
+                val failed = downloads[gameId] as? DownloadState.Failed ?: return@collect
+                if (!autoFallbackArmed || !failed.noSource) return@collect
+                autoFallbackArmed = false
+                val game = loadedGame() ?: return@collect
+                startNxbrewSearch(game, hint = "No direct download for ${game.title}. NXBrew has it:", quietIfNone = true)
+            }
+        }
     }
+
+    // Armed by Auto for a game NXBrew could have; fires once if Auto then finds no source.
+    private var autoFallbackArmed = false
+
+    private fun offersNxbrew(game: Game) = game.platform.isSwitchFamily && SettingsStore.debrid.value.anyConfigured
 
     // Sources offered for this game: Vimm's only where it actually vaults the platform; Debrid +
     // NXBrew only when a debrid key is configured (NXBrew needs debrid to unlock its file-host links,
@@ -121,7 +143,7 @@ class GameDetailViewModel(
     private fun availableSources(game: Game): List<Pair<String, RomSource>> = buildList {
         if (VimmsPaths.vaults(game.platform)) add("Vimm's Lair" to VimmsDownloadSource)
         if (SettingsStore.debrid.value.anyConfigured) add("Debrid" to DebridRomSource)
-        if (game.platform.isSwitchFamily && SettingsStore.debrid.value.anyConfigured) {
+        if (offersNxbrew(game)) {
             add(NxbrewSource.siteName to NxbrewSource)
         }
         add("Internet Archive" to InternetArchiveSource)
@@ -211,6 +233,7 @@ class GameDetailViewModel(
     // "Auto (best match)" — the original behaviour: resolve the best source via the chain.
     fun onAuto(context: Context) {
         val game = loadedGame() ?: return
+        autoFallbackArmed = offersNxbrew(game)
         DownloadCoordinator.startDownload(game, context)
         _picker.value = DownloadPicker.Hidden
     }
@@ -240,19 +263,19 @@ class GameDetailViewModel(
     // NXBrew: search for the game. One unambiguous confident hit skips straight to its files; anything
     // ambiguous (a sequel/edition also matched, or nothing matched confidently) shows the game list so
     // the user picks the right one — the fix for "asked for Kill It With Fire, got Kill It With Fire 2".
-    private fun startNxbrewSearch(game: Game) {
+    private fun startNxbrewSearch(game: Game, hint: String? = null, quietIfNone: Boolean = false) {
         pickerJob?.cancel()
         _picker.value = DownloadPicker.Loading(NxbrewSource.siteName)
         pickerJob = viewModelScope.launch {
-            val games = withTimeoutOrNull(SOURCE_LIST_TIMEOUT_MS) {
+            val games = withTimeoutOrNull(NXBREW_STEP_TIMEOUT_MS) {
                 runCatching { NxbrewSource.searchGames(game.title, game.platform) }.getOrDefault(emptyList())
             }.orEmpty()
             lastNxbrewGames = games
             val confident = games.filter { it.confident }
             when {
-                games.isEmpty() -> _picker.value = DownloadPicker.Empty(NxbrewSource.siteName)
-                confident.size == 1 && games.size == 1 -> loadNxbrewFiles(confident.first())
-                else -> _picker.value = DownloadPicker.NxbrewGames(games)
+                games.isEmpty() -> _picker.value = if (quietIfNone) DownloadPicker.Hidden else DownloadPicker.Empty(NxbrewSource.siteName)
+                confident.size == 1 && games.size == 1 -> loadNxbrewFiles(confident.first(), hint)
+                else -> _picker.value = DownloadPicker.NxbrewGames(games, hint)
             }
         }
     }
@@ -262,16 +285,16 @@ class GameDetailViewModel(
         loadNxbrewFiles(nxGame)
     }
 
-    private fun loadNxbrewFiles(nxGame: NxbrewGame) {
+    private fun loadNxbrewFiles(nxGame: NxbrewGame, hint: String? = null) {
         _picker.value = DownloadPicker.Loading(NxbrewSource.siteName)
         pickerJob = viewModelScope.launch {
-            val files = withTimeoutOrNull(SOURCE_LIST_TIMEOUT_MS) {
+            val files = withTimeoutOrNull(NXBREW_STEP_TIMEOUT_MS) {
                 runCatching { NxbrewSource.loadFiles(nxGame.pageUrl) }.getOrDefault(emptyList())
             }.orEmpty()
             _picker.value = if (files.isEmpty()) {
                 DownloadPicker.Empty(NxbrewSource.siteName)
             } else {
-                DownloadPicker.NxbrewFiles(nxGame, files)
+                DownloadPicker.NxbrewFiles(nxGame, files, hint)
             }
         }
     }
@@ -399,6 +422,8 @@ class GameDetailViewModel(
 }
 
 private const val SOURCE_LIST_TIMEOUT_MS = 45_000L
+// One NXBrew page: its server can be very slow, and the client itself gives up after 100 s.
+private const val NXBREW_STEP_TIMEOUT_MS = 110_000L
 
 // State of the "choose where to download from" sheet.
 sealed interface DownloadPicker {
@@ -410,9 +435,9 @@ sealed interface DownloadPicker {
     data class Candidates(val source: String, val items: List<DownloadCandidate>) : DownloadPicker
     data class Empty(val source: String) : DownloadPicker
     // NXBrew disambiguation: pick which game (base vs. sequel vs. edition) before its download links.
-    data class NxbrewGames(val games: List<NxbrewGame>) : DownloadPicker
+    data class NxbrewGames(val games: List<NxbrewGame>, val hint: String? = null) : DownloadPicker
     // NXBrew game chosen: its Base / Update / DLC download links, grouped by section.
-    data class NxbrewFiles(val game: NxbrewGame, val files: List<NxbrewFile>) : DownloadPicker
+    data class NxbrewFiles(val game: NxbrewGame, val files: List<NxbrewFile>, val hint: String? = null) : DownloadPicker
     // A DDL pick whose file is behind an ad-shortener: the UI shows a WebView on this URL for one
     // human tap, then captures the file-host link it redirects to.
     data class Unlock(val shortenerUrls: List<String>, val captured: List<String> = emptyList()) : DownloadPicker {

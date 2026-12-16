@@ -8,8 +8,15 @@ import com.kayanne.retrocrate.data.source.ResolvedDownload
 import com.kayanne.retrocrate.data.source.RomMatcher
 import com.kayanne.retrocrate.data.source.RomSource
 import com.kayanne.retrocrate.domain.model.Platform
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.withContext
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.Request
 import org.jsoup.Jsoup
@@ -17,7 +24,8 @@ import org.jsoup.nodes.Document
 
 // NXBrew — a Switch and Switch 2 DDL index. Its per-game pages list host-labelled download links (Base / Update /
 // DLC), but each href is an ouo.io ad-shortener, not a direct file-host URL (and debrid unlocks hosts,
-// not shorteners). So NXBrew is offered only through the **source picker** (never the Auto chain) and
+// not shorteners). So NXBrew is offered through the **source picker** (and as Auto's fallback, which
+// opens the same picker step when no direct source has the game) and
 // drives its own two-step flow: [searchGames] returns the matching game pages (the picker disambiguates
 // when there's more than one — base vs. sequel vs. edition), then [loadFiles] returns that page's
 // section-tagged links. Picking a link opens it in a WebView for one human ad-tap; the app captures the
@@ -36,6 +44,40 @@ object NxbrewSource : RomSource {
 
     private const val MAX_GAME_RESULTS = 8
 
+    // NXBrew can take 20-30 s before it sends a page. The shared client gives up on a silent server
+    // after 30 s, which turned a slow answer into "nothing found"; this one waits it out.
+    private val client by lazy {
+        HttpClient.get().newBuilder()
+            .readTimeout(75, TimeUnit.SECONDS)
+            .callTimeout(100, TimeUnit.SECONDS)
+            .build()
+    }
+
+    // Answers are kept for a while and a request already on its way is shared, so the prefetch, a
+    // tap on NXBrew and Auto's fallback never each wait on the same slow page. Only real answers are
+    // kept: an empty one may have been a timeout.
+    private const val KEEP_MS = 6L * 60 * 60 * 1000
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val searches = ConcurrentHashMap<String, Remembered<List<NxbrewGame>>>()
+    private val pages = ConcurrentHashMap<String, Remembered<List<NxbrewFile>>>()
+
+    private class Remembered<T>(val job: Deferred<T>, val at: Long = System.currentTimeMillis())
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private suspend fun <T : List<*>> remembered(
+        store: ConcurrentHashMap<String, Remembered<T>>,
+        key: String,
+        fetch: suspend () -> T,
+    ): T {
+        val now = System.currentTimeMillis()
+        val entry = store.compute(key) { _, old ->
+            val stale = old == null || now - old.at > KEEP_MS ||
+                (old.job.isCompleted && runCatching { old.job.getCompleted().isEmpty() }.getOrDefault(true))
+            if (stale) Remembered(scope.async { fetch() }) else old
+        }!!
+        return entry.job.await()
+    }
+
     // Needs the WebView ad-tap, which the headless Auto chain can't do — picker only.
     override suspend fun resolve(query: ResolveQuery): ResolvedDownload? = null
 
@@ -48,7 +90,10 @@ object NxbrewSource : RomSource {
     // the user picks the one they mean instead of the resolver guessing (and guessing the sequel).
     // Results for the other Switch (a "Switch 2" page when this is a Switch game, or the reverse) are
     // kept but never confident and listed last, so the right console's page is the one picked.
-    suspend fun searchGames(title: String, platform: Platform = Platform.SWITCH): List<NxbrewGame> = withContext(Dispatchers.IO) {
+    suspend fun searchGames(title: String, platform: Platform = Platform.SWITCH): List<NxbrewGame> =
+        remembered(searches, "$platform|$title") { fetchGames(title, platform) }
+
+    private suspend fun fetchGames(title: String, platform: Platform): List<NxbrewGame> = withContext(Dispatchers.IO) {
         val url = "$BASE/".toHttpUrl().newBuilder().addQueryParameter("s", searchTerm(title)).build().toString()
         val doc = fetchDoc(url) ?: return@withContext emptyList()
         // Select all anchors and filter in code (a Jsoup [href^=…] selector on a URL with `://` is a
@@ -103,7 +148,20 @@ object NxbrewSource : RomSource {
         title.replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim().ifBlank { title }
 
     // A game page's download links: every Base / Update / DLC variant, per host, USA region preferred.
-    suspend fun loadFiles(pageUrl: String): List<NxbrewFile> = withContext(Dispatchers.IO) {
+    suspend fun loadFiles(pageUrl: String): List<NxbrewFile> = remembered(pages, pageUrl) { fetchFiles(pageUrl) }
+
+    /**
+     * Fetches this game's NXBrew results and, when one page clearly is the game, its files, so the
+     * picker opens on them at once. Started when a Switch game's page opens: NXBrew can take tens
+     * of seconds a page, and that wait then passes while the player reads.
+     */
+    suspend fun prefetch(title: String, platform: Platform) {
+        val games = searchGames(title, platform)
+        val confident = games.filter { it.confident }
+        if (confident.size == 1) loadFiles(confident.first().pageUrl)
+    }
+
+    private suspend fun fetchFiles(pageUrl: String): List<NxbrewFile> = withContext(Dispatchers.IO) {
         HosterLinks.ensureLoaded()
         val doc = fetchDoc(pageUrl) ?: return@withContext emptyList()
         val files = parseFiles(doc)
@@ -289,7 +347,7 @@ object NxbrewSource : RomSource {
 
     private fun fetchDoc(url: String): Document? = runCatching {
         val request = Request.Builder().url(url).header("Accept", "text/html").build()
-        HttpClient.get().newCall(request).execute().use { resp ->
+        client.newCall(request).execute().use { resp ->
             val body = resp.body?.string()
             if (!resp.isSuccessful || body == null) {
                 Log.w(TAG, "fetch $url -> HTTP ${resp.code} (${resp.header("Server")}), ${body?.length ?: 0} chars")

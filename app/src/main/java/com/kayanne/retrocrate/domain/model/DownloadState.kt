@@ -8,6 +8,7 @@ sealed interface DownloadState {
     data class Preparing(val message: String, val progress: Float? = null) : DownloadState
     // [source]: the site the file is coming from (the one that won the source race, or the pick).
     data class InProgress(val bytesDone: Long, val bytesTotal: Long?, val source: String? = null) : DownloadState
-    data class Failed(val reason: String) : DownloadState
+    // [noSource]: no source had the game at all (as opposed to a source failing part-way).
+    data class Failed(val reason: String, val noSource: Boolean = false) : DownloadState
     data class Completed(val filePath: String) : DownloadState
 }

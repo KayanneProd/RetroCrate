@@ -277,7 +277,7 @@ object DownloadCoordinator {
             } else {
                 "No download source found for ${game.title}."
             }
-            update(game.id, DownloadState.Failed(message))
+            update(game.id, DownloadState.Failed(message, noSource = hosterLink == null && candidate == null))
             return
         }
         Log.i(TAG, "Downloading ${game.title} from ${resolved.siteName}: ${resolved.downloadUrl}")
