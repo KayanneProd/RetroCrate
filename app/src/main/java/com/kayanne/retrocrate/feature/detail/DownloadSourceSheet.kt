@@ -200,7 +200,7 @@ internal fun SourcePanel(
     ) {
         if (gameTitle != null) {
             Text(
-                "INSTALL",
+                if ((state as? DownloadPicker.Sources)?.extra == true) "MORE DOWNLOADS" else "INSTALL",
                 style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.4.sp),
                 color = CrateColors.GoLight,
             )
@@ -210,7 +210,7 @@ internal fun SourcePanel(
         Column(Modifier.weight(1f)) {
             when (state) {
                 is DownloadPicker.Hidden, is DownloadPicker.Unlock, is DownloadPicker.WebPage -> Unit
-                is DownloadPicker.Sources -> SourcesStep(state.sources, state.hint, onAuto, onSourceSelected, first)
+                is DownloadPicker.Sources -> SourcesStep(state.sources, state.hint, onAuto, onSourceSelected, first, extra = state.extra)
                 is DownloadPicker.Loading -> LoadingStep(state.source, first, onStepBack)
                 is DownloadPicker.Candidates -> CandidatesStep(state.source, state.items, onCandidateSelected, onStepBack, first)
                 is DownloadPicker.NxbrewGames -> NxbrewGamesStep(state.games, onNxbrewGameSelected, onStepBack, first)
@@ -233,17 +233,33 @@ private fun SourcesStep(
     onAuto: () -> Unit,
     onSourceSelected: (String) -> Unit,
     first: FocusRequester,
+    extra: Boolean = false,
 ) {
-    StepTitle("Where from?")
-    Spacer(Modifier.height(14.dp))
-    AutoRow(onAuto, Modifier.focusRequester(first))
-    Spacer(Modifier.height(22.dp))
-    Label("Or pick a source")
-    Spacer(Modifier.height(8.dp))
+    if (extra) {
+        // Updates, DLC, another version: there's no "best match" for those, so no Auto — pick the file.
+        StepTitle("What else?")
+        Text(
+            "Updates, DLC or another version. It downloads alongside the game, not instead of it.",
+            style = MaterialTheme.typography.bodySmall,
+            color = CrateColors.TextSecondary,
+            modifier = Modifier.padding(top = 4.dp, bottom = 14.dp),
+        )
+    } else {
+        StepTitle("Where from?")
+        Spacer(Modifier.height(14.dp))
+        AutoRow(onAuto, Modifier.focusRequester(first))
+        Spacer(Modifier.height(22.dp))
+        Label("Or pick a source")
+        Spacer(Modifier.height(8.dp))
+    }
     LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         sources.forEachIndexed { i, source ->
             item(key = source) {
-                ChoiceRow(onClick = { onSourceSelected(source) }, a11y = "$source, see its files") {
+                ChoiceRow(
+                    onClick = { onSourceSelected(source) },
+                    a11y = "$source, see its files",
+                    modifier = if (extra && i == 0) Modifier.focusRequester(first) else Modifier,
+                ) {
                     Text("${i + 1}", style = MaterialTheme.typography.labelLarge, color = CrateColors.TextSecondary, modifier = Modifier.width(20.dp))
                     Text(source, style = MaterialTheme.typography.titleSmall, color = CrateColors.Text, modifier = Modifier.weight(1f))
                     Chevron()

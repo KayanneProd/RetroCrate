@@ -7,6 +7,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.navigation.toRoute
 import com.kayanne.retrocrate.data.download.DownloadCoordinator
+import com.kayanne.retrocrate.data.download.DownloadKeys
+import com.kayanne.retrocrate.data.persistence.DownloadHistoryStore
 import com.kayanne.retrocrate.data.persistence.LibraryStore
 import com.kayanne.retrocrate.data.persistence.SettingsStore
 import com.kayanne.retrocrate.data.repository.GameCatalogRepository
@@ -54,12 +56,15 @@ class GameDetailViewModel(
         repository.observeGame(gameId),
         repository.status,
         DownloadCoordinator.downloads,
-    ) { game, status, downloads ->
+        DownloadHistoryStore.history,
+    ) { game, status, downloads, history ->
         val downloadState = downloads[gameId] ?: DownloadState.NotStarted
         when {
             game != null -> GameDetailUiState.Loaded(
                 game = game,
                 downloadState = downloadState,
+                extras = extrasFor(game, downloads, history),
+                moreDownloadsLabel = moreDownloadsLabel(game, downloadState),
                 screenshots = screenshotsFor(game),
                 trailerUrl = trailerUrlFor(game),
                 sourceNames = availableSources(game).map { it.first },
@@ -104,11 +109,65 @@ class GameDetailViewModel(
         add("Internet Archive" to InternetArchiveSource)
     }
 
+    // This game's updates, DLC and other versions: what's running now, then what's on the device.
+    private fun extrasFor(
+        game: Game,
+        downloads: Map<String, DownloadState>,
+        history: List<DownloadHistoryStore.Entry>,
+    ): List<ExtraDownload> {
+        val prefix = "${game.title} · "
+        val running = downloads
+            .filterKeys { DownloadKeys.isExtraOf(it, gameId) }
+            .filterValues { it !is DownloadState.Completed && it !is DownloadState.NotStarted }
+            .map { (key, state) ->
+                val title = DownloadCoordinator.targets.value[key]?.title.orEmpty()
+                ExtraDownload(key, title.removePrefix(prefix).ifBlank { "Extra download" }, state)
+            }
+        val runningKeys = running.map { it.key }.toSet()
+        val done = history
+            .filter { DownloadKeys.isExtraOf(it.gameId, gameId) && it.gameId !in runningKeys }
+            .map { ExtraDownload(it.gameId, it.title.removePrefix(prefix), DownloadState.Completed(""), it.filename) }
+        return running + done
+    }
+
+    // Switch games get updates and DLC, so the button is always there. Elsewhere it appears once the
+    // game itself is on its way or done: then it's for another version (region, revision).
+    private fun moreDownloadsLabel(game: Game, base: DownloadState): String? = when {
+        game.platform == Platform.SWITCH -> "Updates & DLC"
+        base is DownloadState.Completed || base is DownloadState.InProgress ||
+            base is DownloadState.Preparing || base is DownloadState.Queued -> "More downloads"
+        else -> null
+    }
+
+    // Opened from "Updates & DLC" / "More downloads": whatever is picked downloads alongside the game.
+    private var extraMode = false
+    private var pendingExtraLabel: String? = null
+
+    fun onMoreDownloads() {
+        val game = loadedGame() ?: return
+        extraMode = true
+        _picker.value = DownloadPicker.Sources(availableSources(game).map { it.first }, sourcesHint(game), extra = true)
+    }
+
+    // The game's own download slot is taken (running or done) or the picker was opened for extras:
+    // the pick becomes an extra with its own label. Otherwise it's the game itself (null).
+    private fun extraLabelFor(label: String): String? {
+        val base = DownloadCoordinator.downloads.value[gameId]
+        val baseBusy = base is DownloadState.Completed || base is DownloadState.InProgress ||
+            base is DownloadState.Preparing || base is DownloadState.Queued
+        return if (extraMode || baseBusy) label else null
+    }
+
+    private fun DownloadCandidate.extraName(): String =
+        listOfNotNull(label, region?.takeIf { it.isNotBlank() && !label.contains(it, ignoreCase = true) })
+            .joinToString(" · ")
+
     private fun loadedGame(): Game? = (uiState.value as? GameDetailUiState.Loaded)?.game
 
     fun onDownloadClicked() {
         val game = loadedGame() ?: return
-        _picker.value = DownloadPicker.Sources(availableSources(game).map { it.first }, sourcesHint(game))
+        extraMode = false
+        _picker.value = DownloadPicker.Sources(availableSources(game).map { it.first }, sourcesHint(game), extra = extraMode)
     }
 
     // A gentle nudge when a Switch game has no strong in-app source because debrid isn't set up — the
@@ -124,6 +183,11 @@ class GameDetailViewModel(
     // Stop the in-flight download for this game (from the detail screen's progress button).
     fun onCancelDownload() {
         DownloadCoordinator.cancel(gameId)
+    }
+
+    // Stop an update/DLC download, or clear a failed one.
+    fun onCancelExtra(key: String) {
+        DownloadCoordinator.cancel(key)
     }
 
     // "Auto (best match)" — the original behaviour: resolve the best source via the chain.
@@ -198,11 +262,28 @@ class GameDetailViewModel(
     // folders), then hand off to the WebView ad-gate (its href is a shortener).
     fun onNxbrewFileSelected(file: NxbrewFile) {
         pendingSubfolder = subfolderForSection(file.section)
+        // Updates and DLC are always extras: they never take the game's own slot.
+        val label = nxbrewLabel(file)
+        pendingExtraLabel = if (file.section == NxbrewSection.BASE) extraLabelFor(label) else label
         _picker.value = DownloadPicker.Unlock(file.ouoUrl)
     }
 
     // Switch updates and DLC install from their own locations, not mixed in with base ROMs, so route
     // them into subfolders of the platform's download tree. Base games stay at the root.
+    private fun nxbrewLabel(file: NxbrewFile): String {
+        val section = when (file.section) {
+            NxbrewSection.BASE -> "Base game"
+            NxbrewSection.UPDATE -> "Update"
+            NxbrewSection.DLC -> "DLC"
+        }
+        val variant = file.variantLabel.trim()
+        return when {
+            variant.isBlank() -> section
+            variant.contains(section, ignoreCase = true) -> variant
+            else -> "$section · $variant"
+        }
+    }
+
     private fun subfolderForSection(section: NxbrewSection): String? = when (section) {
         NxbrewSection.BASE -> null
         NxbrewSection.UPDATE -> "Updates"
@@ -216,7 +297,7 @@ class GameDetailViewModel(
             _picker.value = DownloadPicker.WebPage(candidate, step.pageUrl)
             return
         }
-        DownloadCoordinator.startDownload(game, candidate, context)
+        DownloadCoordinator.startDownload(game, candidate, context, extraLabelFor(candidate.extraName()))
         _picker.value = DownloadPicker.Hidden
     }
 
@@ -232,7 +313,7 @@ class GameDetailViewModel(
             region = page.candidate.region,
             resolve = { resolved },
         )
-        DownloadCoordinator.startDownload(game, direct, context)
+        DownloadCoordinator.startDownload(game, direct, context, extraLabelFor(page.candidate.extraName()))
         _picker.value = DownloadPicker.Hidden
     }
 
@@ -240,8 +321,9 @@ class GameDetailViewModel(
     // debrid and download (handled inside the coordinator, shown as "Unlocking link…" then progress).
     fun onHosterCaptured(hosterUrl: String, context: Context) {
         val game = loadedGame() ?: return
-        DownloadCoordinator.startDownloadFromLink(game, hosterUrl, context, pendingSubfolder)
+        DownloadCoordinator.startDownloadFromLink(game, hosterUrl, context, pendingSubfolder, pendingExtraLabel)
         pendingSubfolder = null
+        pendingExtraLabel = null
         _picker.value = DownloadPicker.Hidden
     }
 
@@ -252,7 +334,7 @@ class GameDetailViewModel(
     fun onBackToSources() {
         val game = loadedGame() ?: return
         pickerJob?.cancel()
-        _picker.value = DownloadPicker.Sources(availableSources(game).map { it.first }, sourcesHint(game))
+        _picker.value = DownloadPicker.Sources(availableSources(game).map { it.first }, sourcesHint(game), extra = extraMode)
     }
 
     // Back from an NXBrew game's files: return to the game list if the user disambiguated to get here,
@@ -265,7 +347,7 @@ class GameDetailViewModel(
 
     private fun sourcesPicker(): DownloadPicker {
         val game = loadedGame() ?: return DownloadPicker.Hidden
-        return DownloadPicker.Sources(availableSources(game).map { it.first }, sourcesHint(game))
+        return DownloadPicker.Sources(availableSources(game).map { it.first }, sourcesHint(game), extra = extraMode)
     }
 
     fun onDismissPicker() {
@@ -296,7 +378,8 @@ private const val SOURCE_LIST_TIMEOUT_MS = 45_000L
 sealed interface DownloadPicker {
     data object Hidden : DownloadPicker
     // [hint] surfaces a gentle nudge (e.g. non-debrid Switch users only see Internet Archive).
-    data class Sources(val sources: List<String>, val hint: String? = null) : DownloadPicker
+    // [extra]: opened for updates, DLC or another version — no Auto, the pick downloads alongside.
+    data class Sources(val sources: List<String>, val hint: String? = null, val extra: Boolean = false) : DownloadPicker
     data class Loading(val source: String) : DownloadPicker
     data class Candidates(val source: String, val items: List<DownloadCandidate>) : DownloadPicker
     data class Empty(val source: String) : DownloadPicker
@@ -320,7 +403,19 @@ sealed interface GameDetailUiState {
         val trailerUrl: String = "",
         // Where Install will look, in Auto's order — shown so it's clear before you press it.
         val sourceNames: List<String> = emptyList(),
+        // Updates, DLC and other versions of this game, running or on the device.
+        val extras: List<ExtraDownload> = emptyList(),
+        // "Updates & DLC" / "More downloads", or null when there's nothing more to offer yet.
+        val moreDownloadsLabel: String? = null,
     ) : GameDetailUiState
     data class NotFound(val gameId: String) : GameDetailUiState
     data class Error(val message: String) : GameDetailUiState
 }
+
+/** One extra download for a game: an update, DLC or another version. */
+data class ExtraDownload(
+    val key: String,
+    val label: String,
+    val state: DownloadState,
+    val filename: String? = null,
+)

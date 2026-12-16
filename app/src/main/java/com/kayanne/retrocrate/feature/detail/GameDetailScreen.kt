@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -42,9 +43,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.PlayCircle
@@ -87,6 +90,7 @@ import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -217,6 +221,8 @@ fun GameDetailScreen(
                     }
                 },
                 onScreenshotClick = { index -> screenshotViewerIndex = index },
+                onMoreDownloads = viewModel::onMoreDownloads,
+                onCancelExtra = viewModel::onCancelExtra,
             )
         }
 
@@ -281,6 +287,8 @@ internal fun GamePage(
     onOpenDownloads: () -> Unit,
     onOpenUrl: (String) -> Unit,
     onScreenshotClick: (Int) -> Unit,
+    onMoreDownloads: () -> Unit = {},
+    onCancelExtra: (String) -> Unit = {},
 ) {
     val game = state.game
     val installFocus = remember { FocusRequester() }
@@ -295,9 +303,12 @@ internal fun GamePage(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .verticalScroll(rememberScrollState())
                 .windowInsetsPadding(WindowInsets.safeDrawing)
-                .padding(start = 40.dp, top = 64.dp, bottom = 56.dp), // no end padding: the media shelf bleeds off the edge
+                // The scroll area starts below the Back button: if it ran under it, D-pad Down from
+                // Back would find nothing "below" and focus would stay stuck on Back.
+                .padding(top = 60.dp)
+                .verticalScroll(rememberScrollState())
+                .padding(start = 40.dp, top = 4.dp, bottom = 56.dp), // no end padding: the media shelf bleeds off the edge
         ) {
             Box(Modifier.padding(end = 40.dp)) { Header(game) }
             Spacer(Modifier.height(22.dp))
@@ -316,10 +327,17 @@ internal fun GamePage(
                     onClick = onToggleWishlist,
                     large = true,
                 )
+                state.moreDownloadsLabel?.let { label ->
+                    CrateButton(text = label, icon = Icons.Rounded.Add, large = true, onClick = onMoreDownloads)
+                }
                 // Where it comes from and where it lands matter before you commit, not during.
                 if (state.downloadState.phase() != Phase.Active) {
                     SourceNote(state, modifier = Modifier.padding(start = 6.dp))
                 }
+            }
+            if (state.extras.isNotEmpty()) {
+                Spacer(Modifier.height(18.dp))
+                ExtraDownloads(state.extras, onCancel = onCancelExtra, modifier = Modifier.padding(end = 40.dp))
             }
             Spacer(Modifier.height(28.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(32.dp)) {
@@ -408,6 +426,78 @@ private fun InstallControl(
                 ProgressPill(state, onClick = onOpenDownloads)
                 CrateIconButton(icon = Icons.Rounded.Stop, label = "Stop download", onClick = onStop, large = true)
             }
+        }
+    }
+}
+
+/**
+ * This game's updates, DLC and other versions, one quiet line each, so it's clear what's already
+ * on the device and what's still coming. A running one can be stopped; a failed one dismissed.
+ */
+@Composable
+private fun ExtraDownloads(extras: List<ExtraDownload>, onCancel: (String) -> Unit, modifier: Modifier = Modifier) {
+    Column(modifier.widthIn(max = 640.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(
+            "ALSO FOR THIS GAME",
+            style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.4.sp),
+            color = CrateColors.TextSecondary,
+        )
+        extras.forEach { extra -> ExtraRow(extra, onCancel = { onCancel(extra.key) }) }
+    }
+}
+
+@Composable
+private fun ExtraRow(extra: ExtraDownload, onCancel: () -> Unit) {
+    val state = extra.state
+    val (icon, tint, status) = when (state) {
+        is DownloadState.Completed -> Triple(Icons.Rounded.Check, CrateColors.GoLight, "On your device")
+        is DownloadState.Failed -> Triple(Icons.Rounded.ErrorOutline, CrateColors.Danger, state.reason)
+        is DownloadState.Queued -> Triple(Icons.Rounded.Download, CrateColors.TextSecondary, "Queued")
+        is DownloadState.Preparing -> Triple(Icons.Rounded.Download, CrateColors.TextSecondary, state.message)
+        is DownloadState.InProgress -> Triple(
+            Icons.Rounded.Download,
+            CrateColors.TextSecondary,
+            buildString {
+                state.bytesTotal?.takeIf { it > 0 }?.let { append((state.bytesDone * 100 / it).toInt()).append("%  ·  ") }
+                append(formatBytes(state.bytesDone))
+                state.bytesTotal?.let { append(" of ").append(formatBytes(it)) }
+            },
+        )
+        DownloadState.NotStarted -> Triple(Icons.Rounded.Download, CrateColors.TextSecondary, "")
+    }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(CrateColors.Surface.copy(alpha = 0.72f))
+            .padding(start = 14.dp, end = 6.dp)
+            .heightIn(min = 48.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Icon(icon, null, tint = tint, modifier = Modifier.size(20.dp))
+        Text(
+            extra.label,
+            style = MaterialTheme.typography.titleSmall,
+            color = CrateColors.Text,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false),
+        )
+        Text(
+            status,
+            style = MaterialTheme.typography.bodySmall,
+            color = if (state is DownloadState.Failed) CrateColors.Danger else CrateColors.TextSecondary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        when (state) {
+            is DownloadState.Queued, is DownloadState.Preparing, is DownloadState.InProgress ->
+                CrateIconButton(icon = Icons.Rounded.Stop, label = "Stop ${extra.label}", onClick = onCancel)
+            is DownloadState.Failed ->
+                CrateIconButton(icon = Icons.Rounded.Close, label = "Dismiss ${extra.label}", onClick = onCancel)
+            else -> Spacer(Modifier.height(48.dp))
         }
     }
 }

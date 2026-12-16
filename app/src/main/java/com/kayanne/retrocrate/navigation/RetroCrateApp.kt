@@ -386,7 +386,8 @@ private fun DownloadPill(onClick: () -> Unit) {
         ?: downloads.entries.firstOrNull { it.value is DownloadState.Queued }
     val queued = downloads.values.count { it is DownloadState.Queued || it is DownloadState.InProgress || it is DownloadState.Preparing }
     val game by remember(active?.key) {
-        active?.key?.let { GameCatalogRepository.observeGame(it) } ?: kotlinx.coroutines.flow.flowOf(null)
+        active?.key?.let { GameCatalogRepository.observeGame(com.kayanne.retrocrate.data.download.DownloadKeys.gameId(it)) }
+            ?: kotlinx.coroutines.flow.flowOf(null)
     }.collectAsStateWithLifecycle(null)
 
     val progress: Float? = when (val s = active?.value) {

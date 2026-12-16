@@ -1,5 +1,6 @@
 package com.kayanne.retrocrate.feature.downloads
 
+import com.kayanne.retrocrate.data.download.DownloadKeys
 import android.net.Uri
 import android.text.format.DateUtils
 import androidx.compose.foundation.background
@@ -86,7 +87,8 @@ fun DownloadsScreen(
     viewModel: DownloadsViewModel = viewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    DownloadsContent(uiState, onBack, onOpenGame, onCancel = viewModel::cancel)
+    // Rows for an update or DLC open their game's page.
+    DownloadsContent(uiState, onBack, { key, install -> onOpenGame(DownloadKeys.gameId(key), install) }, onCancel = viewModel::cancel)
 }
 
 /** Stateless body; internal so the render test can draw it with sample data. */

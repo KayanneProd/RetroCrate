@@ -13,6 +13,14 @@ import com.kayanne.retrocrate.domain.model.Platform
 import com.kayanne.retrocrate.feature.home.HomeContent
 import com.kayanne.retrocrate.feature.home.HomeUiState
 import com.kayanne.retrocrate.feature.detail.DownloadPicker
+import com.kayanne.retrocrate.feature.detail.GameDetailUiState
+import com.kayanne.retrocrate.feature.detail.GamePage
+import com.kayanne.retrocrate.core.ui.BackButton
+import com.kayanne.retrocrate.domain.model.DownloadState
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import com.kayanne.retrocrate.feature.detail.SourceSheetContent
 import com.kayanne.retrocrate.feature.search.SearchActions
 import com.kayanne.retrocrate.feature.search.SearchContent
@@ -193,6 +201,36 @@ class ControllerNavigationTest {
         assertTrue("trail $trail", trail.any { "Vimm" in it } && trail.any { "Internet Archive" in it })
         press(KeyEvent.KEYCODE_DPAD_UP)
         assertTrue(focusedLabel(), "Vimm" in focusedLabel())
+    }
+
+    @Test
+    fun dpadDownLeavesTheBackButtonOnTheGamePage() {
+        compose.setContent {
+            RetroCrateTheme {
+                Box(Modifier.fillMaxSize()) {
+                    GamePage(
+                        state = GameDetailUiState.Loaded(
+                            game = game("g1", "Game 1"),
+                            downloadState = DownloadState.InProgress(1_000, 2_000),
+                            moreDownloadsLabel = "More downloads",
+                        ),
+                        isWishlisted = false,
+                        onInstall = {}, onStop = {}, onToggleWishlist = {}, onOpenDownloads = {},
+                        onOpenUrl = {}, onScreenshotClick = {},
+                    )
+                    BackButton(onBack = {}, modifier = Modifier.align(Alignment.TopStart))
+                }
+            }
+        }
+        compose.waitForIdle()
+        compose.runOnUiThread {
+            compose.activity.findViewById<android.view.ViewGroup>(android.R.id.content).getChildAt(0).requestFocusFromTouch()
+        }
+        compose.waitForIdle()
+        repeat(3) { press(KeyEvent.KEYCODE_DPAD_UP) }
+        assertTrue(focusedLabel(), focusedLabel().endsWith("Back"))
+        press(KeyEvent.KEYCODE_DPAD_DOWN)
+        assertTrue(focusedLabel(), !focusedLabel().endsWith("Back") && focusedLabel() != "<nothing>")
     }
 
     @Test

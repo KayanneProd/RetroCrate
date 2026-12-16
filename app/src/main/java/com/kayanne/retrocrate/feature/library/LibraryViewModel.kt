@@ -3,6 +3,7 @@ package com.kayanne.retrocrate.feature.library
 import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.kayanne.retrocrate.data.download.DownloadKeys
 import com.kayanne.retrocrate.data.persistence.DownloadHistoryStore
 import com.kayanne.retrocrate.data.library.FileMatcher
 import com.kayanne.retrocrate.data.library.LibraryFile
@@ -76,6 +77,8 @@ internal fun buildState(
     val byId = catalog.associateBy { it.id }
     val present = files?.groupBy({ it.platform }, { it.name })?.mapValues { it.value.toSet() }
     val onDevice = history.mapNotNull { entry ->
+        // Updates and DLC belong to their game; they aren't games of their own on the shelf.
+        if (DownloadKeys.isExtra(entry.gameId)) return@mapNotNull null
         val platform = runCatching { Platform.valueOf(entry.platform) }.getOrNull() ?: return@mapNotNull null
         // Only drop an entry when we've scanned its folder and the file is gone.
         if (present != null && platform in configured && entry.filename !in present[platform].orEmpty()) {

@@ -28,6 +28,7 @@ import com.kayanne.retrocrate.core.ui.Hint
 import com.kayanne.retrocrate.domain.model.Game
 import com.kayanne.retrocrate.domain.model.Platform
 import com.kayanne.retrocrate.feature.home.HeroSpotlight
+import com.kayanne.retrocrate.feature.detail.ExtraDownload
 import com.kayanne.retrocrate.feature.detail.GameDetailUiState
 import com.kayanne.retrocrate.feature.detail.GamePage
 import com.kayanne.retrocrate.feature.detail.SourcePanel
@@ -198,7 +199,7 @@ class ScreenRenderTest {
     }
 
     @Composable
-    private fun GameFrame(download: DownloadState, picker: DownloadPicker? = null) {
+    private fun GameFrame(download: DownloadState, picker: DownloadPicker? = null, extras: List<ExtraDownload> = emptyList()) {
         val inputMode = LocalInputModeManager.current
         LaunchedEffect(Unit) { inputMode.requestInputMode(InputMode.Keyboard) }
         val metroid = Game(
@@ -219,6 +220,8 @@ class ScreenRenderTest {
                         screenshots = listOfNotNull(art("smetroid", "Titles"), art("smetroid", "Snaps")),
                         trailerUrl = "https://example.invalid",
                         sourceNames = listOf("Vimm's Lair", "Internet Archive"),
+                        extras = extras,
+                        moreDownloadsLabel = if (download is DownloadState.NotStarted) null else "More downloads",
                     ),
                     isWishlisted = false,
                     onInstall = {}, onStop = {}, onToggleWishlist = {}, onOpenDownloads = {},
@@ -242,8 +245,8 @@ class ScreenRenderTest {
         }
     }
 
-    private fun renderGame(download: DownloadState, name: String, focus: String) {
-        compose.setContent { GameFrame(download) }
+    private fun renderGame(download: DownloadState, name: String, focus: String, extras: List<ExtraDownload> = emptyList()) {
+        compose.setContent { GameFrame(download, extras = extras) }
         settle()
         compose.onNodeWithText(focus).requestFocus()
         settle()
@@ -256,7 +259,13 @@ class ScreenRenderTest {
     fun game() = renderGame(DownloadState.NotStarted, "game", "Install")
 
     @Test
-    fun gameDownloading() = renderGame(DownloadState.InProgress(2_202_009, 3_145_728), "game-downloading", "Watch trailer")
+    fun gameDownloading() = renderGame(
+        DownloadState.InProgress(2_202_009, 3_145_728), "game-downloading", "Watch trailer",
+        extras = listOf(
+            ExtraDownload("smetroid::rev-1", "Rev 1 · Europe", DownloadState.InProgress(1_048_576, 3_145_728)),
+            ExtraDownload("smetroid::jp", "Japan", DownloadState.Completed(""), "Super Metroid (Japan).sfc"),
+        ),
+    )
 
     @Composable
     private fun LibraryFrame(tab: LibraryTab = LibraryTab.ON_DEVICE) {

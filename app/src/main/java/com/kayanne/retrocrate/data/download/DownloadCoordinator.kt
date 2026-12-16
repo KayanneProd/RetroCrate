@@ -98,23 +98,43 @@ object DownloadCoordinator {
     // Auto: resolve the best source via the chain (with the debrid non-cached fallback).
     fun startDownload(game: Game, context: Context) = start(game, context, candidate = null)
 
+    // The games behind every download key, including extras (an update or DLC is shown as
+    // "Game · Update 1.0.2"), so Downloads can name a key the catalog doesn't know.
+    private val _targets = MutableStateFlow<Map<String, Game>>(emptyMap())
+    val targets: StateFlow<Map<String, Game>> = _targets.asStateFlow()
+
     // Manual: download the specific source/file the user picked in the source sheet.
-    fun startDownload(game: Game, candidate: DownloadCandidate, context: Context) =
-        start(game, context, candidate)
+    // [extraLabel] makes this an extra download for the game (an update, DLC, another version) with
+    // its own slot, instead of the game's own download.
+    fun startDownload(game: Game, candidate: DownloadCandidate, context: Context, extraLabel: String? = null) =
+        start(game, context, candidate, extraLabel = extraLabel)
 
     // DDL path: a file-host link captured from a site (after its ad-shortener) — unlock it via debrid,
     // then download + extract like anything else. [subfolder] routes updates/DLC into their own folder
     // under the platform tree (base games pass null and land at the root).
-    fun startDownloadFromLink(game: Game, hosterUrl: String, context: Context, subfolder: String? = null) =
-        start(game, context, candidate = null, hosterLink = hosterUrl, subfolder = subfolder)
+    fun startDownloadFromLink(
+        game: Game,
+        hosterUrl: String,
+        context: Context,
+        subfolder: String? = null,
+        extraLabel: String? = null,
+    ) = start(game, context, candidate = null, hosterLink = hosterUrl, subfolder = subfolder, extraLabel = extraLabel)
 
     private fun start(
-        game: Game,
+        original: Game,
         context: Context,
         candidate: DownloadCandidate?,
         hosterLink: String? = null,
         subfolder: String? = null,
+        extraLabel: String? = null,
     ) {
+        // An extra runs as its own "game": its own key, named "Game · Label" everywhere it shows.
+        val game = if (extraLabel == null) {
+            original
+        } else {
+            original.copy(id = DownloadKeys.extra(original.id, extraLabel), title = "${original.title} · $extraLabel")
+        }
+        _targets.value = _targets.value + (game.id to game)
         val current = _downloads.value[game.id]
         if (current is DownloadState.InProgress || current is DownloadState.Queued) {
             Log.i(TAG, "Already downloading ${game.title}; ignoring duplicate request.")
