@@ -36,8 +36,34 @@ def write(name, sig, gain):
 
 C5, E5, G5, C6, D6, E6, G6, A6, C7 = 523.25, 659.25, 783.99, 1046.5, 1174.7, 1318.5, 1568.0, 1760.0, 2093.0
 
-# Focus moved: a tiny bright tick. Played a lot, so it's quiet and very short.
-write("move", tone(G6, 0.045, decay=95, partials=((1, 1.0), (2, 0.12))), 0.32)
+def highpass(x, cutoff):
+    """One-pole high-pass: strips sub-bass mud small speakers can't play anyway."""
+    rc = 1 / (2 * np.pi * cutoff); a = rc / (rc + 1 / SR)
+    y = np.zeros_like(x)
+    for i in range(1, len(x)):
+        y[i] = a * (y[i - 1] + x[i] - x[i - 1])
+    return y
+
+def click(dur=0.004, seed=7, bright=0.6):
+    """A mechanical transient: a few ms of noise, high-passed (first difference) and slightly
+    smoothed, with a near-instant attack and very fast decay."""
+    rng = np.random.default_rng(seed)
+    n = int(SR * dur)
+    x = rng.standard_normal(n)
+    x = np.diff(x, prepend=0) * bright + x * (1 - bright)  # tilt toward the highs
+    x = np.convolve(x, np.ones(7) / 7, mode="same")         # take off the hiss: centre ~2-5 kHz
+    t = np.arange(n) / SR
+    return x * np.exp(-t / (dur / 4))
+
+# Focus moved: tactile, like a wheel clicking into a detent. A sharp noise transient, a short low
+# "knock" for body (pitched where handheld speakers can actually reproduce it), and only a faint
+# pip on top. Played a lot, so it's short and quiet.
+move = seq(
+    (0.0, click(0.005, bright=0.35) * 0.8),
+    (0.0, tone(440, 0.030, decay=150, partials=((1, 1.0), (2, 0.35), (3, 0.1)), attack=0.0006)),
+    (0.0005, tone(1250, 0.020, decay=190, partials=((1, 1.0),), attack=0.0005) * 0.25),
+)
+write("move", highpass(move[: int(0.045 * SR)], 350), 0.42)
 # Select / open: quick rising pair.
 write("select", seq((0, tone(C6, 0.07, decay=45)), (0.045, tone(G6, 0.11, decay=30))), 0.45)
 # Back: the same pair, falling.
