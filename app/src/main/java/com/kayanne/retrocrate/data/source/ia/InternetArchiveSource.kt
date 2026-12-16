@@ -3,6 +3,7 @@ package com.kayanne.retrocrate.data.source.ia
 import android.content.Context
 import android.util.Log
 import com.kayanne.retrocrate.data.network.HttpClient
+import com.kayanne.retrocrate.data.persistence.SettingsStore
 import com.kayanne.retrocrate.data.source.ArchiveVolumes
 import com.kayanne.retrocrate.data.source.DownloadCandidate
 import com.kayanne.retrocrate.data.source.ResolveQuery
@@ -31,7 +32,8 @@ import okhttp3.Request
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 
-// Resolves a game to a downloadable ROM on Internet Archive. Public, no auth.
+// Resolves a game to a downloadable ROM on Internet Archive. Public; an optional archive.org sign-in
+// (Settings) also opens the copies the Archive keeps for signed-in users.
 //
 // Two complementary strategies, both gated on confidence so we never hand back a random file:
 //  1. File match — score every file in an item against the requested game (exact No-Intro name or
@@ -64,7 +66,7 @@ object InternetArchiveSource : RomSource {
     private val collectionsByPlatform = ConcurrentHashMap<Platform, List<String>>()
     // Collection file lists, read once and kept for the session; also on disk for a week, so a
     // console's whole set is fetched once a week, not on every launch.
-    private val collectionFiles = ConcurrentHashMap<String, List<IaFile>>()
+    private val collectionFiles = ConcurrentHashMap<String, IaItem>()
     private const val LIST_FETCHES_AT_ONCE = 8
     private const val LIST_KEPT_FOR_MS = 7L * 24 * 60 * 60 * 1000
     @Volatile private var cacheDir: File? = null
@@ -101,29 +103,30 @@ object InternetArchiveSource : RomSource {
             .filter { it.second.isNotEmpty() }
     }
 
-    private fun readCachedList(identifier: String): List<IaFile>? {
-        val file = cacheDir?.let { File(it, "$identifier.json") }?.takeIf { it.exists() } ?: return null
+    // Kept whole, login-only or not, so signing in later needs no refetch.
+    private fun readCachedList(identifier: String): IaItem? {
+        val file = cacheDir?.let { File(it, "$identifier.item.json") }?.takeIf { it.exists() } ?: return null
         if (System.currentTimeMillis() - file.lastModified() > LIST_KEPT_FOR_MS) return null
-        return runCatching { json.decodeFromString<List<IaFile>>(file.readText()) }.getOrNull()
+        return runCatching { json.decodeFromString<IaItem>(file.readText()) }.getOrNull()
     }
 
-    private fun writeCachedList(identifier: String, files: List<IaFile>) {
+    private fun writeCachedList(identifier: String, item: IaItem) {
         val dir = cacheDir ?: return
-        runCatching { File(dir, "$identifier.json").writeText(json.encodeToString(files)) }
+        runCatching { File(dir, "$identifier.item.json").writeText(json.encodeToString(item)) }
     }
 
-    private fun collectionFilesOf(identifier: String): List<IaFile> =
-        collectionFiles[identifier]
+    private fun collectionFilesOf(identifier: String): List<IaFile> {
+        val item = collectionFiles[identifier]
             ?: readCachedList(identifier)?.also { collectionFiles[identifier] = it }
-            ?: metadataFiles(identifier)
+            ?: fetchItem(identifier)
                 // Only what matching needs: a list of a whole set is thousands of entries.
-                .map { IaFile(it.name, it.size) }
-                .also {
-                    if (it.isNotEmpty()) {
-                        collectionFiles[identifier] = it
-                        writeCachedList(identifier, it)
-                    }
+                ?.let { it.copy(files = it.files.map { f -> IaFile(f.name, f.size) }) }
+                ?.also {
+                    collectionFiles[identifier] = it
+                    writeCachedList(identifier, it)
                 }
+        return item?.usableFiles().orEmpty()
+    }
 
     override suspend fun resolve(query: ResolveQuery): ResolvedDownload? = withContext(Dispatchers.IO) {
         // Strategy 0: multi-game collections for this console that a title search can't reach
@@ -290,7 +293,17 @@ object InternetArchiveSource : RomSource {
     private fun download(identifier: String, filename: String, size: Long?): ResolvedDownload {
         val url = "https://archive.org/download/$identifier/${urlEncodePath(filename)}"
         Log.i(TAG, "Resolved -> $url")
-        return ResolvedDownload(siteName = siteName, filename = filename, downloadUrl = url, sizeBytes = size, connections = CONNECTIONS)
+        // A signed-in account's cookies go with every Archive download: they're what opens sign-in-only
+        // copies, and they're harmless on open ones.
+        val headers = SettingsStore.archive.value?.let { mapOf("Cookie" to it.cookieHeader) }.orEmpty()
+        return ResolvedDownload(
+            siteName = siteName,
+            filename = filename,
+            downloadUrl = url,
+            sizeBytes = size,
+            headers = headers,
+            connections = CONNECTIONS,
+        )
     }
 
     // Largest genuine payload in an item, ignoring IA's derived sidecar files (_meta.xml, torrents,
@@ -412,20 +425,28 @@ object InternetArchiveSource : RomSource {
         }
     }
 
-    private fun metadataFiles(identifier: String): List<IaFile> {
+    // An item's files, or none when it can't be downloaded (it's for signed-in archive.org users
+    // only and nobody is signed in, so the Archive would answer 401) or couldn't be read.
+    private fun metadataFiles(identifier: String): List<IaFile> = fetchItem(identifier)?.usableFiles().orEmpty()
+
+    private fun IaItem.usableFiles(): List<IaFile> = if (loginOnly && SettingsStore.archive.value == null) emptyList() else files
+
+    // An item's files and whether it's login-only. Null when the Archive couldn't be reached.
+    private fun fetchItem(identifier: String): IaItem? {
         val request = Request.Builder()
             .url("https://archive.org/metadata/$identifier")
             .header("Accept", "application/json")
             .build()
         return runCatching {
             HttpClient.get().newCall(request).execute().use { response ->
-                if (!response.isSuccessful) return@runCatching emptyList()
-                val body = response.body?.string() ?: return@runCatching emptyList()
-                json.decodeFromString<IaMetadata>(body).files
+                if (!response.isSuccessful) return@runCatching null
+                val body = response.body?.string() ?: return@runCatching null
+                val meta = json.decodeFromString<IaMetadata>(body)
+                IaItem(meta.files, loginOnly = meta.metadata?.restricted() == true)
             }
         }.getOrElse {
             Log.w(TAG, "IA metadata fetch failed for $identifier", it)
-            emptyList()
+            null
         }
     }
 
@@ -444,7 +465,18 @@ object InternetArchiveSource : RomSource {
 private data class IaSearchDoc(val identifier: String, val title: String? = null)
 
 @Serializable
-private data class IaMetadata(val files: List<IaFile> = emptyList())
+private data class IaMetadata(val files: List<IaFile> = emptyList(), val metadata: IaItemMetadata? = null)
+
+// "access-restricted-item": downloads need a signed-in archive.org account (401 otherwise).
+@Serializable
+private data class IaItemMetadata(
+    @kotlinx.serialization.SerialName("access-restricted-item") val accessRestricted: kotlinx.serialization.json.JsonElement? = null,
+) {
+    fun restricted(): Boolean = (accessRestricted as? JsonPrimitive)?.contentOrNull?.equals("true", ignoreCase = true) == true
+}
+
+@Serializable
+internal data class IaItem(val files: List<IaFile>, val loginOnly: Boolean = false)
 
 @Serializable
 internal data class IaFile(

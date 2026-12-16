@@ -26,9 +26,9 @@ android {
         applicationId = "com.kayanne.retrocrate"
         minSdk = 24
         targetSdk = 36
-        versionCode = 21
+        versionCode = 22
         // The release workflow appends "-nightly.<run>+<sha>" to nightly builds.
-        versionName = "2.2.0-beta.8" + (System.getenv("RC_VERSION_SUFFIX") ?: "")
+        versionName = "2.2.0-beta.9" + (System.getenv("RC_VERSION_SUFFIX") ?: "")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -55,7 +55,9 @@ android {
             // Personal app, never on the Play Store. Sign release with the debug key so it installs
             // as an in-place update over the debug builds already on the device (same signature).
             signingConfig = signingConfigs.getByName(if (ciKeystore != null) "ci" else "debug")
-            isMinifyEnabled = false
+            // R8 optimizes the libraries (Compose most of all), which is a large part of how smooth
+            // scrolling and navigation feel. The app's own classes are kept whole (proguard-rules.pro).
+            isMinifyEnabled = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
@@ -89,6 +91,9 @@ dependencies {
 
     // AndroidX core
     implementation(libs.androidx.core.ktx)
+    // Installs the baseline profiles Compose and the other AndroidX libraries ship, so a sideloaded
+    // APK gets them compiled ahead of time instead of running interpreted for its first sessions.
+    implementation(libs.androidx.profileinstaller)
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.lifecycle.viewmodel.compose)

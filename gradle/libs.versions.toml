@@ -1,4 +1,5 @@
 [versions]
+profileinstaller = "1.4.1"
 agp = "9.2.1"
 kotlin = "2.2.10"
 
@@ -53,6 +54,7 @@ junitVersion = "1.3.0"
 espressoCore = "3.7.0"
 
 [libraries]
+androidx-profileinstaller = { group = "androidx.profileinstaller", name = "profileinstaller", version.ref = "profileinstaller" }
 # AndroidX core
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
 androidx-lifecycle-runtime-ktx = { group = "androidx.lifecycle", name = "lifecycle-runtime-ktx", version.ref = "lifecycleRuntimeKtx" }

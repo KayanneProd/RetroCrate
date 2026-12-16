@@ -1,21 +1,25 @@
-# Add project specific ProGuard rules here.
-# You can control the set of applied configuration files using the
-# proguardFiles setting in build.gradle.
-#
-# For more details, see
-#   http://developer.android.com/guide/developing/tools/proguard.html
+# RetroCrate's own classes are kept whole: R8 still optimizes every library (Compose above all),
+# which is where the speed comes from, and nothing in the app can break from being renamed or
+# removed (serializers, reflection, JNI callbacks).
+-keep class com.kayanne.retrocrate.** { *; }
+-keepattributes *Annotation*, Signature, InnerClasses, EnclosingMethod, SourceFile, LineNumberTable
 
-# If your project uses WebView with JS, uncomment the following
-# and specify the fully qualified class name to the JavaScript interface
-# class:
-#-keepclassmembers class fqcn.of.javascript.interface.for.webview {
-#   public *;
-#}
+# 7-Zip-JBinding: the native library calls back into these classes by name.
+-keep class net.sf.sevenzipjbinding.** { *; }
 
-# Uncomment this to preserve the line number information for
-# debugging stack traces.
-#-keepattributes SourceFile,LineNumberTable
+# kotlinx-serialization: generated serializers are looked up through companions.
+-keepclassmembers class **$$serializer { *; }
+-keepclasseswithmembers class * { kotlinx.serialization.KSerializer serializer(...); }
 
-# If you keep the line number information, uncomment this to
-# hide the original source file name.
-#-renamesourcefileattribute SourceFile
+# Optional dependencies of libraries that the app never uses.
+-dontwarn org.brotli.dec.**
+-dontwarn com.github.luben.zstd.**
+-dontwarn org.objectweb.asm.**
+-dontwarn org.tukaani.xz.**
+-dontwarn com.google.re2j.**
+-dontwarn org.osgi.**
+-dontwarn javax.annotation.**
+-dontwarn org.jspecify.**
+-dontwarn org.conscrypt.**
+-dontwarn org.bouncycastle.**
+-dontwarn org.openjsse.**

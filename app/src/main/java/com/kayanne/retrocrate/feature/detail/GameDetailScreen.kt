@@ -98,6 +98,9 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil3.compose.AsyncImage
+import coil3.request.allowHardware
+import coil3.BitmapImage
+import androidx.compose.ui.graphics.painter.ColorPainter
 import coil3.request.ImageRequest
 import coil3.request.crossfade
 import com.kayanne.retrocrate.core.designsystem.CrateColors
@@ -223,6 +226,7 @@ fun GameDetailScreen(
                     }
                 },
                 onScreenshotClick = { index -> screenshotViewerIndex = index },
+                onScreenshotUnusable = viewModel::onScreenshotUnusable,
                 onMoreDownloads = viewModel::onMoreDownloads,
                 onCancelExtra = viewModel::onCancelExtra,
             )
@@ -294,6 +298,7 @@ internal fun GamePage(
     onOpenDownloads: () -> Unit,
     onOpenUrl: (String) -> Unit,
     onScreenshotClick: (Int) -> Unit,
+    onScreenshotUnusable: (String) -> Unit = {},
     onMoreDownloads: () -> Unit = {},
     onCancelExtra: (String) -> Unit = {},
 ) {
@@ -360,6 +365,7 @@ internal fun GamePage(
                     trailerUrl = state.trailerUrl,
                     onOpenUrl = onOpenUrl,
                     onScreenshotClick = onScreenshotClick,
+                    onUnusable = onScreenshotUnusable,
                     modifier = Modifier.weight(0.55f),
                 )
             }
@@ -644,6 +650,7 @@ private fun Media(
     trailerUrl: String,
     onOpenUrl: (String) -> Unit,
     onScreenshotClick: (Int) -> Unit,
+    onUnusable: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     if (screenshots.isEmpty() && trailerUrl.isBlank()) return
@@ -655,22 +662,50 @@ private fun Media(
                 itemsIndexed(screenshots, key = { _, url -> url }) { index, url ->
                     val interaction = remember { MutableInteractionSource() }
                     AsyncImage(
-                        model = ImageRequest.Builder(LocalContext.current).data(url).crossfade(true).build(),
+                        // Software bitmaps, so a loaded shot can be checked for being blank.
+                        model = ImageRequest.Builder(LocalContext.current).data(url).crossfade(true).allowHardware(false).build(),
                         contentDescription = "$title screenshot ${index + 1}",
                         contentScale = ContentScale.Crop,
                         filterQuality = FilterQuality.None, // keep the pixels crisp
+                        // While it loads the tile is a quiet card, not a black hole that reads as broken.
+                        placeholder = ColorPainter(CrateColors.SurfaceRaised),
+                        onError = { onUnusable(url) },
+                        onSuccess = { state ->
+                            if (isBlankImage((state.result.image as? BitmapImage)?.bitmap)) onUnusable(url)
+                        },
                         modifier = Modifier
                             .height(140.dp)
                             .aspectRatio(4f / 3f)
                             .crateFocus(interactionSource = interaction)
                             .clip(RoundedCornerShape(10.dp))
-                            .background(Color.Black)
+                            .background(CrateColors.SurfaceRaised)
                             .clickable(interactionSource = interaction, indication = null, role = Role.Image) { onScreenshotClick(index) },
                     )
                 }
                 if (trailerUrl.isNotBlank()) item(key = "trailer") { TrailerTile(onClick = { onOpenUrl(trailerUrl) }) }
             }
     }
+}
+
+/**
+ * True when a picture carries nothing to look at: almost black, or one flat colour all over (a
+ * placeholder frame). Checked on a grid of samples, so it costs next to nothing.
+ */
+internal fun isBlankImage(bitmap: android.graphics.Bitmap?): Boolean {
+    if (bitmap == null || bitmap.width == 0 || bitmap.height == 0) return false
+    if (bitmap.config == android.graphics.Bitmap.Config.HARDWARE) return false
+    val steps = 12
+    var lo = 255
+    var hi = 0
+    for (i in 0 until steps) for (j in 0 until steps) {
+        val x = (bitmap.width - 1) * i / (steps - 1)
+        val y = (bitmap.height - 1) * j / (steps - 1)
+        val c = bitmap.getPixel(x, y)
+        val luma = (299 * ((c shr 16) and 0xFF) + 587 * ((c shr 8) and 0xFF) + 114 * (c and 0xFF)) / 1000
+        if (luma < lo) lo = luma
+        if (luma > hi) hi = luma
+    }
+    return hi < 24 || hi - lo < 6
 }
 
 /** The trailer sits at the end of the media shelf, the same size as a shot, so it reads as media. */

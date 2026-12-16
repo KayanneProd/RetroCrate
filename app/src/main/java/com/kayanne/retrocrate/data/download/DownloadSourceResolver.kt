@@ -43,6 +43,9 @@ object DownloadSourceResolver {
     // A speed test: up to this much, for at most this long.
     private const val TEST_BYTES = 2L shl 20
     private const val TEST_TIME_MS = 4_000L
+    private val REFUSED = setOf(401, 403, 404, 410)
+    /** A speed meaning the download turned out not to be available after all. */
+    internal const val UNAVAILABLE = -1.0
 
     private val sources: List<Pair<RomSource, Long>> = listOf(
         VimmsDownloadSource to VIMMS_RESOLVE_TIMEOUT_MS,
@@ -92,6 +95,8 @@ object DownloadSourceResolver {
         runCatching {
             val started = System.nanoTime()
             testClient.newCall(request).execute().use { response ->
+                // The host refuses this file outright (login-only, gone): not a source at all.
+                if (response.code in REFUSED) return@runCatching UNAVAILABLE
                 if (!response.isSuccessful) return@runCatching null
                 if (response.header("Content-Type").orEmpty().contains("html", ignoreCase = true)) return@runCatching null
                 val stream = response.body.byteStream()
@@ -133,7 +138,8 @@ object DownloadSourceResolver {
             lookupScope.launch {
                 val download = lookup()
                 val speed = download?.let { runCatching { speedOf(it) }.getOrNull() }
-                results.send(download?.let { Found(order, it, speed) })
+                val available = download != null && (speed == null || speed >= 0)
+                results.send(if (available) Found(order, download!!, speed) else null)
             }
         }
         val started = now()

@@ -55,12 +55,21 @@ class GameDetailViewModel(
     /** True once, the first time it's asked, when the screen was opened via an Install button. */
     fun consumeAutoInstall(): Boolean = autoInstallPending.also { autoInstallPending = false }
 
+    // Screenshots that turned out missing or blank (a guessed snapshot the host doesn't have, a
+    // black frame). Dropped from the page, so the shelf, the backdrop and the viewer only show real ones.
+    private val unusableShots = MutableStateFlow<Set<String>>(emptySet())
+
+    fun onScreenshotUnusable(url: String) {
+        unusableShots.value = unusableShots.value + url
+    }
+
     val uiState: StateFlow<GameDetailUiState> = combine(
         repository.observeGame(gameId),
         repository.status,
         DownloadCoordinator.downloads,
         DownloadHistoryStore.history,
-    ) { game, status, downloads, history ->
+        unusableShots,
+    ) { game, status, downloads, history, unusable ->
         val downloadState = downloads[gameId] ?: DownloadState.NotStarted
         when {
             game != null -> GameDetailUiState.Loaded(
@@ -68,7 +77,7 @@ class GameDetailViewModel(
                 downloadState = downloadState,
                 extras = extrasFor(game, downloads, history),
                 moreDownloadsLabel = moreDownloadsLabel(game, downloadState),
-                screenshots = screenshotsFor(game),
+                screenshots = screenshotsFor(game) - unusable,
                 trailerUrl = trailerUrlFor(game),
                 sourceNames = availableSources(game).map { it.first },
             )

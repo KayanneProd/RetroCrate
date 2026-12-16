@@ -40,6 +40,9 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.async
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlin.random.Random
@@ -131,13 +134,26 @@ object GameCatalogRepository : GameRepository {
             }
 
             val supported = OpenVgdbSource.SUPPORTED_PLATFORMS
-            switchGames = loadSwitchGames()
-            // Group B (PS2/Dreamcast/Wii U/3DS/Vita) catalogs are cached from libretro; load whatever's
-            // already cached now (instant, local). Missing ones are fetched in the background refresh.
-            libretroGames = loadLibretroCached()
-            appContext?.let { WikipediaConsoleCatalog.loadCached(it) }
-
-            val cached = supported.associateWith { CatalogStore.load(it) }
+            // Every cached catalog is read at once, each on its own thread: a cold start waits for the
+            // biggest one, not for all of them in a row.
+            val cached = coroutineScope {
+                val switch = async(Dispatchers.IO) { loadSwitchGames() }
+                // Group B (PS2/Dreamcast/Wii U/3DS/Vita) catalogs are cached from libretro; load whatever's
+                // already cached now (local). Missing ones are fetched in the background refresh.
+                val libretro = async(Dispatchers.IO) { loadLibretroCached() }
+                val consoles = async(Dispatchers.IO) { appContext?.let { WikipediaConsoleCatalog.loadCached(it) } }
+                // Popularity and series feed every Home rail; with them in hand before the catalog is
+                // published, the rails are worked out once rather than again when they arrive.
+                val popularity = async(Dispatchers.IO) { appContext?.let { WikipediaPopularity.loadCached(it) } }
+                val series = async(Dispatchers.IO) { appContext?.let { GameSeries.loadCached(it) } }
+                val retro = supported.map { platform -> platform to async(Dispatchers.IO) { CatalogStore.load(platform) } }
+                switchGames = switch.await()
+                libretroGames = libretro.await()
+                consoles.await()
+                popularity.await()
+                series.await()
+                retro.associate { (platform, games) -> platform to games.await() }
+            }
             val allCached = cached.values.all { it != null && it.isNotEmpty() }
             if (allCached) {
                 setRetro(cached.values.filterNotNull().flatten())
@@ -215,8 +231,9 @@ object GameCatalogRepository : GameRepository {
         bgScope.launch { refreshLibretroCatalogs() }
     }
 
-    private suspend fun loadLibretroCached(): List<Game> =
-        LibretroCatalogSource.PLATFORMS.mapNotNull { CatalogStore.load(it) }.flatten()
+    private suspend fun loadLibretroCached(): List<Game> = coroutineScope {
+        LibretroCatalogSource.PLATFORMS.map { async(Dispatchers.IO) { CatalogStore.load(it) } }.awaitAll().filterNotNull().flatten()
+    }
 
     // Fetches the libretro catalog for any Group B platform not yet cached (cache-first — these are
     // legacy, effectively-static sets, so once cached we never re-fetch). Runs off the main load path;
@@ -324,11 +341,11 @@ object GameCatalogRepository : GameRepository {
     // Recent games people are looking up this month. Empty (the rail hides) until the first
     // popularity refresh lands — better no rail than a made-up one.
     override fun observePopular(): Flow<List<Game>> =
-        ranked.map { PopularRanking.popularNow(it, currentYear(), RAIL_COUNT) }
+        ranked.map { PopularRanking.popularNow(it, currentYear(), RAIL_COUNT) }.flowOn(Dispatchers.Default)
 
     // Older games getting attention this month.
     fun observeTrendingClassics(): Flow<List<Game>> =
-        ranked.map { PopularRanking.trendingClassics(it, currentYear(), RAIL_COUNT) }
+        ranked.map { PopularRanking.trendingClassics(it, currentYear(), RAIL_COUNT) }.flowOn(Dispatchers.Default)
 
     override fun observeDiscover(): Flow<List<Game>> =
         filteredCatalog.map { games ->

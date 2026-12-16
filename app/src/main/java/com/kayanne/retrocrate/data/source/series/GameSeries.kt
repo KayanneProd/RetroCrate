@@ -85,11 +85,18 @@ object GameSeries {
     }
 
     /** Shows the last download straight away, then fetches a newer one if it's due. */
-    suspend fun refresh(context: Context) = withContext(Dispatchers.IO) {
+    /** The last download, read from disk. Done with the catalog at startup. */
+    suspend fun loadCached(context: Context) = withContext(Dispatchers.IO) {
         mutex.withLock {
             if (_index.value.isEmpty) {
                 feed.cached(context)?.let { body -> runCatching { _index.value = parse(body) } }
             }
+        }
+    }
+
+    suspend fun refresh(context: Context) = withContext(Dispatchers.IO) {
+        loadCached(context)
+        mutex.withLock {
             feed.refreshIfDue(context) { body ->
                 val parsed = runCatching { parse(body) }.onFailure { Log.w(TAG, "series.json unreadable", it) }.getOrNull()
                 if (parsed != null && !parsed.isEmpty) {

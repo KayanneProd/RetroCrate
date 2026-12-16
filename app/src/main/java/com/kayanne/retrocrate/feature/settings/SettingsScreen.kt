@@ -30,6 +30,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Folder
@@ -71,6 +72,7 @@ import com.kayanne.retrocrate.core.designsystem.style
 import com.kayanne.retrocrate.core.ui.CrateButton
 import com.kayanne.retrocrate.core.ui.CrateIconButton
 import com.kayanne.retrocrate.core.ui.crateFocus
+import com.kayanne.retrocrate.data.persistence.ArchiveAccount
 import com.kayanne.retrocrate.data.persistence.CatalogFilters
 import com.kayanne.retrocrate.data.persistence.DebridProvider
 import com.kayanne.retrocrate.data.persistence.DebridSettings
@@ -80,6 +82,7 @@ enum class SettingsSection(val title: String, val icon: ImageVector) {
     FOLDERS("Download folders", Icons.Rounded.Folder),
     INTERFACE("Sound & feel", Icons.Rounded.VolumeUp),
     CATALOG("Catalog", Icons.Rounded.Tune),
+    ARCHIVE("Internet Archive", Icons.Rounded.AccountCircle),
     DEBRID("Debrid", Icons.Rounded.Key),
     ABOUT("About", Icons.Rounded.Info),
 }
@@ -90,6 +93,8 @@ internal data class SettingsValues(
     val scrollHaptics: Boolean = false,
     val filters: CatalogFilters = CatalogFilters(),
     val debrid: DebridSettings = DebridSettings(),
+    val archive: ArchiveAccount? = null,
+    val archiveSignIn: ArchiveSignInState = ArchiveSignInState.Idle,
     val version: String = "",
 )
 
@@ -101,6 +106,8 @@ internal data class SettingsActions(
     val onEnglishOnly: (Boolean) -> Unit = {},
     val onHideShovelware: (Boolean) -> Unit = {},
     val onSaveDebridKey: (DebridProvider, String) -> Unit = { _, _ -> },
+    val onArchiveSignIn: (email: String, password: String) -> Unit = { _, _ -> },
+    val onArchiveSignOut: () -> Unit = {},
 )
 
 @Composable
@@ -110,6 +117,8 @@ fun SettingsScreen(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val debrid by viewModel.debrid.collectAsStateWithLifecycle()
+    val archive by viewModel.archive.collectAsStateWithLifecycle()
+    val archiveSignIn by viewModel.archiveSignIn.collectAsStateWithLifecycle()
     val filters by viewModel.filters.collectAsStateWithLifecycle()
     val uiSounds by viewModel.uiSounds.collectAsStateWithLifecycle()
     val scrollHaptics by viewModel.scrollHaptics.collectAsStateWithLifecycle()
@@ -130,7 +139,7 @@ fun SettingsScreen(
     SettingsContent(
         section = section,
         onSection = { section = it },
-        values = SettingsValues(uiState.rows, uiSounds, scrollHaptics, filters, debrid, version),
+        values = SettingsValues(uiState.rows, uiSounds, scrollHaptics, filters, debrid, archive, archiveSignIn, version),
         actions = SettingsActions(
             onPickFolder = { pickingFor = it; folderPicker.launch(null) },
             onClearFolder = viewModel::onClearPlatformFolder,
@@ -139,6 +148,8 @@ fun SettingsScreen(
             onEnglishOnly = viewModel::onSetEnglishOnly,
             onHideShovelware = viewModel::onSetHideShovelware,
             onSaveDebridKey = viewModel::onSetDebridKey,
+            onArchiveSignIn = viewModel::onArchiveSignIn,
+            onArchiveSignOut = viewModel::onArchiveSignOut,
         ),
         contentPadding = contentPadding,
     )
@@ -197,6 +208,15 @@ internal fun SettingsContent(
                         ToggleRow("Hide shovelware", "Hide filler from Switch publishers that put out hundreds of games nobody writes about.", values.filters.hideShovelware, actions.onHideShovelware)
                     }
                 }
+                SettingsSection.ARCHIVE -> {
+                    Header(
+                        "Internet Archive",
+                        "Optional. Some copies on archive.org download only for signed-in members. Sign in with a free " +
+                            "archive.org account and RetroCrate can use those too. Your password goes only to archive.org " +
+                            "and isn't kept on this device.",
+                    )
+                    ArchiveAccountCard(values.archive, values.archiveSignIn, actions.onArchiveSignIn, actions.onArchiveSignOut)
+                }
                 SettingsSection.DEBRID -> {
                     Header(
                         "Debrid",
@@ -219,6 +239,7 @@ private fun statusFor(s: SettingsSection, v: SettingsValues): String? = when (s)
     }
     SettingsSection.INTERFACE -> if (v.uiSounds) "Sounds on" else "Sounds off"
     SettingsSection.CATALOG -> null
+    SettingsSection.ARCHIVE -> if (v.archive != null) "Signed in" else "Not signed in"
     SettingsSection.DEBRID -> if (v.debrid.anyConfigured) "Connected" else "Not set up"
     SettingsSection.ABOUT -> v.version.takeIf { it.isNotBlank() }?.let { "Version $it" }
 }
@@ -409,6 +430,109 @@ private fun DebridKey(provider: String, current: String?, onSave: (String) -> Un
     }
 }
 
+/**
+ * Signed in: who, and Sign out. Signed out: email, password, Sign in, and archive.org's reason in
+ * plain words when it says no. The fields are the same box as a debrid key's.
+ */
+@Composable
+private fun ArchiveAccountCard(
+    account: ArchiveAccount?,
+    state: ArchiveSignInState,
+    onSignIn: (String, String) -> Unit,
+    onSignOut: () -> Unit,
+) {
+    var email by rememberSaveable(account) { mutableStateOf("") }
+    // Not saveable: a password shouldn't outlive the screen.
+    var password by remember(account) { mutableStateOf("") }
+    val working = state == ArchiveSignInState.Working
+    Card {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("archive.org account", style = MaterialTheme.typography.titleSmall, color = CrateColors.Text, modifier = Modifier.weight(1f))
+                if (account != null) {
+                    Icon(Icons.Rounded.Check, null, tint = CrateColors.GoLight, modifier = Modifier.size(18.dp))
+                    Text(
+                        "Signed in · ${account.email}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = CrateColors.GoLight,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                } else {
+                    Text("Not signed in", style = MaterialTheme.typography.labelMedium, color = CrateColors.TextTertiary)
+                }
+            }
+            if (account != null) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(
+                        "Sign-in-only copies on archive.org are available to you.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = CrateColors.TextSecondary,
+                        modifier = Modifier.weight(1f),
+                    )
+                    CrateButton(text = "Sign out", onClick = onSignOut)
+                }
+            } else {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    TextBox(email, { email = it.trim() }, "Email", KeyboardType.Email, secret = false, Modifier.weight(1f))
+                    TextBox(password, { password = it }, "Password", KeyboardType.Password, secret = true, Modifier.weight(1f))
+                    CrateButton(
+                        text = if (working) "Signing in…" else "Sign in",
+                        onClick = { onSignIn(email, password) },
+                        enabled = !working && email.isNotBlank() && password.isNotEmpty(),
+                    )
+                }
+                if (state is ArchiveSignInState.Failed) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Icon(Icons.Rounded.Close, null, tint = CrateColors.Danger, modifier = Modifier.size(16.dp))
+                        Text(state.message, style = MaterialTheme.typography.bodyMedium, color = CrateColors.Danger)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TextBox(
+    value: String,
+    onValueChange: (String) -> Unit,
+    label: String,
+    keyboard: KeyboardType,
+    secret: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    var focused by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(10.dp)
+    Box(
+        modifier
+            .crateFocus(shape = shape, scaleOnFocus = 1f)
+            .height(52.dp)
+            .clip(shape)
+            .background(if (focused) CrateColors.SurfaceHigh else CrateColors.SurfaceRaised)
+            .padding(horizontal = 16.dp),
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        BasicTextField(
+            value = value,
+            onValueChange = onValueChange,
+            singleLine = true,
+            textStyle = MaterialTheme.typography.bodyMedium.copy(color = CrateColors.Text),
+            cursorBrush = SolidColor(CrateColors.Focus),
+            visualTransformation = if (secret) PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None,
+            keyboardOptions = KeyboardOptions(keyboardType = keyboard),
+            modifier = Modifier
+                .fillMaxWidth()
+                .onFocusChanged { focused = it.isFocused }
+                .semantics { contentDescription = "archive.org $label" },
+            decorationBox = { inner ->
+                if (value.isEmpty()) Text(label, style = MaterialTheme.typography.bodyMedium, color = CrateColors.TextSecondary)
+                inner()
+            },
+        )
+    }
+}
+
 @Composable
 private fun About(version: String) {
     Header("About", "RetroCrate finds and downloads games for the launcher you already use. It doesn't run games itself.")
@@ -416,7 +540,7 @@ private fun About(version: String) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Fact("Version", version.ifBlank { "—" })
             Fact("Catalog", "OpenVGDB, plus the live Switch list from titledb")
-            Fact("Downloads from", "Vimm's Lair, your debrid service if set, then Internet Archive")
+            Fact("Downloads from", "Vimm's Lair, Internet Archive and your debrid service if set — whichever is fastest")
             Fact("Box art", "libretro-thumbnails")
             Fact("Type", "Barlow, under the SIL Open Font License")
         }

@@ -31,6 +31,7 @@ import okhttp3.Request
 import net.sf.sevenzipjbinding.ExtractOperationResult
 import net.sf.sevenzipjbinding.IInArchive
 import com.kayanne.retrocrate.data.source.ResolvedDownload
+import com.kayanne.retrocrate.data.source.ia.InternetArchiveSource
 import com.kayanne.retrocrate.data.source.RomMatcher
 import com.kayanne.retrocrate.data.source.ArchiveVolumes
 import net.sf.sevenzipjbinding.IInStream
@@ -299,7 +300,12 @@ object DownloadCoordinator {
         calls[game.id] = call // so cancel() can interrupt the blocking transfer read
         call.execute().use { response ->
             if (!response.isSuccessful) {
-                update(game.id, DownloadState.Failed("HTTP ${response.code} from ${resolved.siteName}"))
+                val reason = when (response.code) {
+                    401, 403 -> refusedReason(resolved)
+                    404, 410 -> "${resolved.siteName} no longer has this file. Try another source."
+                    else -> "HTTP ${response.code} from ${resolved.siteName}"
+                }
+                update(game.id, DownloadState.Failed(reason))
                 return
             }
             val body = response.body ?: run {
@@ -1289,4 +1295,15 @@ object DownloadCoordinator {
             else -> "application/octet-stream"
         }
     }
+}
+
+// Why a host refused a file, and what the person can do about it. The Archive's sign-in lives in
+// Settings, so its refusals point there; a refusal while signed in means the sign-in has lapsed.
+private fun refusedReason(resolved: ResolvedDownload): String = when {
+    resolved.siteName != InternetArchiveSource.siteName ->
+        "${resolved.siteName} only lets signed-in users download this copy. Try another source."
+    SettingsStore.archive.value == null ->
+        "${resolved.siteName} only lets signed-in members download this copy. Sign in under Settings › Internet Archive, or try another source."
+    else ->
+        "${resolved.siteName} turned down your sign-in for this copy. Sign out and back in under Settings › Internet Archive, or try another source."
 }

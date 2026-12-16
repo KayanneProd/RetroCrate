@@ -27,6 +27,17 @@ data class DebridSettings(
 
 enum class DebridProvider { PREMIUMIZE, REAL_DEBRID }
 
+// A signed-in archive.org account: the two session cookies archive.org hands back at sign-in, plus
+// the email to show who is signed in. The password is never stored. The cookies only ever go to
+// archive.org, so its sign-in-only copies download.
+data class ArchiveAccount(
+    val email: String,
+    val userCookie: String,
+    val sigCookie: String,
+) {
+    val cookieHeader: String get() = "logged-in-user=$userCookie; logged-in-sig=$sigCookie"
+}
+
 // Catalog visibility toggles. The user speaks only English and doesn't want shovelware cluttering
 // search/browse — both default ON. Applied as a runtime filter over the catalog (GameCatalogRepository),
 // so toggling takes effect live without rebuilding anything.
@@ -46,6 +57,12 @@ object SettingsStore {
 
     private val _debrid = MutableStateFlow(DebridSettings())
     val debrid: StateFlow<DebridSettings> = _debrid.asStateFlow()
+
+    private val _archive = MutableStateFlow<ArchiveAccount?>(null)
+    val archive: StateFlow<ArchiveAccount?> = _archive.asStateFlow()
+    private val archiveEmailKey = stringPreferencesKey("archive_email")
+    private val archiveUserKey = stringPreferencesKey("archive_cookie_user")
+    private val archiveSigKey = stringPreferencesKey("archive_cookie_sig")
 
     private val _filters = MutableStateFlow(CatalogFilters())
     val filters: StateFlow<CatalogFilters> = _filters.asStateFlow()
@@ -86,6 +103,10 @@ object SettingsStore {
             premiumizeApiKey = prefs[premiumizeKey]?.takeIf { it.isNotBlank() },
             realDebridApiKey = prefs[realDebridKey]?.takeIf { it.isNotBlank() },
         )
+        val email = prefs[archiveEmailKey]
+        val user = prefs[archiveUserKey]
+        val sig = prefs[archiveSigKey]
+        _archive.value = if (email != null && user != null && sig != null) ArchiveAccount(email, user, sig) else null
         _filters.value = CatalogFilters(
             englishOnly = prefs[englishOnlyKey] ?: true,
             hideShovelware = prefs[hideShovelwareKey] ?: true,
@@ -128,6 +149,21 @@ object SettingsStore {
             DebridProvider.PREMIUMIZE -> _debrid.value.copy(premiumizeApiKey = trimmed)
             DebridProvider.REAL_DEBRID -> _debrid.value.copy(realDebridApiKey = trimmed)
         }
+    }
+
+    /** Saves the signed-in account, or signs out when [account] is null. */
+    suspend fun setArchiveAccount(account: ArchiveAccount?) {
+        if (!::dataStore.isInitialized) return
+        dataStore.edit { prefs ->
+            if (account == null) {
+                prefs.remove(archiveEmailKey); prefs.remove(archiveUserKey); prefs.remove(archiveSigKey)
+            } else {
+                prefs[archiveEmailKey] = account.email
+                prefs[archiveUserKey] = account.userCookie
+                prefs[archiveSigKey] = account.sigCookie
+            }
+        }
+        _archive.value = account
     }
 
     suspend fun setPlatformFolder(platform: Platform, uri: String?) {

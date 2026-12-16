@@ -81,4 +81,14 @@ class SourceRaceTest {
         assertEquals("vimm", picked?.siteName)
         assertTrue((System.nanoTime() - started) / 1_000_000 < 5_000)
     }
+
+    @Test
+    fun `a source that refuses the file is no source at all`() = runBlocking {
+        speeds += mapOf("archive" to DownloadSourceResolver.UNAVAILABLE)
+        val picked = DownloadSourceResolver.race(
+            lookups = listOf(after(10, found("vimm")), after(10, found("archive", 1_000_000_000))),
+            speedOf = speedOf, sizeHint = null,
+        )
+        assertEquals("vimm", picked?.siteName)
+    }
 }

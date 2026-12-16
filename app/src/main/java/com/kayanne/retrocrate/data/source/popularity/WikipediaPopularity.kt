@@ -61,12 +61,19 @@ object WikipediaPopularity {
         return out
     }
 
-    /** Shows the last download straight away, then fetches a newer one if it's due. */
-    suspend fun refresh(context: Context) = withContext(Dispatchers.IO) {
+    /** The last download, read from disk. Done with the catalog at startup, so Home ranks once. */
+    suspend fun loadCached(context: Context) = withContext(Dispatchers.IO) {
         mutex.withLock {
             if (_stats.value.isEmpty()) {
                 feed.cached(context)?.let { body -> runCatching { _stats.value = parse(body) } }
             }
+        }
+    }
+
+    /** Shows the last download straight away, then fetches a newer one if it's due. */
+    suspend fun refresh(context: Context) = withContext(Dispatchers.IO) {
+        loadCached(context)
+        mutex.withLock {
             feed.refreshIfDue(context) { body ->
                 val parsed = runCatching { parse(body) }.getOrDefault(emptyMap())
                 if (parsed.isNotEmpty()) {

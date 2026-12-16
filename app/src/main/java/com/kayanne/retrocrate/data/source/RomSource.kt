@@ -91,8 +91,10 @@ fun Game.toResolveQuery(): ResolveQuery {
     )
 }
 
+private val PAREN_GROUP = Regex("\\(([^)]*)\\)")
+
 private fun regionFromFilename(filename: String): String {
-    val parens = Regex("\\(([^)]*)\\)").findAll(filename).map { it.groupValues[1] }.toList()
+    val parens = PAREN_GROUP.findAll(filename).map { it.groupValues[1] }.toList()
     val region = parens.firstOrNull { group ->
         group.split(',').map { it.trim().lowercase() }.any { it in KNOWN_REGIONS }
     }

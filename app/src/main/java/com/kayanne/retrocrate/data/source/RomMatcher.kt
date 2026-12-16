@@ -284,7 +284,20 @@ object RomMatcher {
     // Normalizes a game title for comparison: lower-cased, articles moved to front, punctuation
     // flattened to spaces, "&" spelled out. "Legend of Zelda, The" and "The Legend of Zelda"
     // both become "the legend of zelda".
+    // Every catalog pass (ranking, collections, regional copies, search) normalizes the same tens of
+    // thousands of titles, so each answer is kept. Bounded: a catalog's worth, then it starts over.
+    private val normalized = java.util.concurrent.ConcurrentHashMap<String, String>()
+    private const val NORMALIZED_CAP = 200_000
+
     fun normalizeTitle(raw: String): String {
+        normalized[raw]?.let { return it }
+        val result = computeNormalizedTitle(raw)
+        if (normalized.size >= NORMALIZED_CAP) normalized.clear()
+        normalized[raw] = result
+        return result
+    }
+
+    private fun computeNormalizedTitle(raw: String): String {
         // Accents folded, so "Pokémon" is "pokemon" and not "pok mon".
         var s = ACCENTS.replace(Normalizer.normalize(raw, Normalizer.Form.NFD), "").lowercase().trim()
         s = s.replace("&", " and ")
@@ -293,15 +306,18 @@ object RomMatcher {
         COMMA_ARTICLE.find(s)?.let { m ->
             s = "${m.groupValues[2]} ${m.groupValues[1]}${m.groupValues[3]}"
         }
-        s = s.replace(Regex("[^a-z0-9]+"), " ").trim()
-        return s.replace(Regex("\\s+"), " ")
+        // Runs of anything else become one space, so no doubled spaces remain.
+        return NON_ALNUM.replace(s, " ").trim()
     }
 
+    private val NON_ALNUM = Regex("[^a-z0-9]+")
     private val ACCENTS = Regex("\\p{Mn}+")
     private val COMMA_ARTICLE = Regex("^(.*?),\\s*(the|a|an)(\\s+-\\s+.*)?$")
 
     private fun stripParentheticals(s: String): String =
-        s.replace(Regex("[\\(\\[][^\\)\\]]*[\\)\\]]"), " ").trim()
+        s.replace(PARENTHETICAL, " ").trim()
+
+    private val PARENTHETICAL = Regex("[\\(\\[][^\\)\\]]*[\\)\\]]")
 
     private fun stripExtension(filename: String): String {
         var name = filename

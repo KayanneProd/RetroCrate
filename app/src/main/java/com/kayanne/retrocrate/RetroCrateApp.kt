@@ -7,6 +7,7 @@ import coil3.SingletonImageLoader
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import com.kayanne.retrocrate.data.network.HttpClient
 import com.kayanne.retrocrate.data.persistence.CatalogStore
+import com.kayanne.retrocrate.data.persistence.HomeSnapshotStore
 import com.kayanne.retrocrate.data.persistence.DownloadHistoryStore
 import com.kayanne.retrocrate.data.persistence.LibraryStore
 import com.kayanne.retrocrate.data.persistence.RecentSearchesStore
@@ -30,6 +31,7 @@ class RetroCrateApp : Application(), SingletonImageLoader.Factory {
         HttpClient.initialize(this)
         InternetArchiveSource.initialize(this)
         CatalogStore.initialize(this)
+        HomeSnapshotStore.initialize(this)
         SettingsStore.initialize(this)
         UiSounds.initialize(this)
         RecentSearchesStore.initialize(this)

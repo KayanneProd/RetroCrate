@@ -78,7 +78,9 @@ fun HomeScreen(
     Box(Modifier.fillMaxSize()) {
         AmbientBackdrop(imageUrl = backdrop?.url, sharp = backdrop?.sharp ?: true)
         when {
-            uiState.status is LoadStatus.Loading && uiState.featured.isEmpty() -> LoadingState(contentPadding)
+            // Idle counts too: the cached catalog is still being read and there's no saved Home yet.
+            (uiState.status is LoadStatus.Loading || uiState.status is LoadStatus.Idle) && uiState.featured.isEmpty() ->
+                LoadingState(contentPadding)
             uiState.status is LoadStatus.Error && uiState.featured.isEmpty() -> ErrorState(
                 message = (uiState.status as LoadStatus.Error).message,
                 onRetry = viewModel::refresh,

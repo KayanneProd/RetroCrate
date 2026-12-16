@@ -105,8 +105,10 @@ class CatalogQuality private constructor(
             game.sources.firstOrNull()?.region?.takeIf { it.isNotBlank() }
                 ?.let { RomMatcher.regionRank("($it)") } ?: 2
 
+        private val NON_WORD = Regex("[^\\p{L}\\p{N}]+")
+
         internal fun publisherKey(publisher: String?): String? =
-            publisher?.lowercase()?.replace(Regex("[^\\p{L}\\p{N}]+"), " ")?.trim()?.takeIf { it.isNotEmpty() }
+            publisher?.lowercase()?.replace(NON_WORD, " ")?.trim()?.takeIf { it.isNotEmpty() }
 
         // P(X <= k) for X ~ Binomial(n, p), summed in log space so n in the hundreds doesn't underflow.
         internal fun binomialLowerTail(k: Int, n: Int, p: Double): Double {
