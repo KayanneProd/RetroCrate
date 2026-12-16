@@ -177,7 +177,10 @@ fun RetroCrateApp() {
                 SettingsScreen(contentPadding = contentPadding)
             }
             composable<DownloadsRoute> {
-                DownloadsScreen(onBack = { navController.popBackStack() })
+                DownloadsScreen(
+                    onBack = { navController.popBackStack() },
+                    onOpenGame = { id, install -> navController.navigate(GameDetailRoute(id, install)) },
+                )
             }
             composable<GameDetailRoute> {
                 GameDetailScreen(

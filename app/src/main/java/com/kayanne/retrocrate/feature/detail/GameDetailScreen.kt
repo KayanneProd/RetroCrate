@@ -98,6 +98,7 @@ import com.kayanne.retrocrate.core.designsystem.CrateColors
 import com.kayanne.retrocrate.core.designsystem.crateSpring
 import com.kayanne.retrocrate.core.designsystem.style
 import com.kayanne.retrocrate.core.ui.AmbientBackdrop
+import com.kayanne.retrocrate.core.ui.BackButton
 import com.kayanne.retrocrate.core.ui.BoxArt
 import com.kayanne.retrocrate.core.ui.ButtonGlyph
 import com.kayanne.retrocrate.core.ui.ControllerHints
@@ -256,28 +257,6 @@ fun GameDetailScreen(
             title = loaded.game.title,
             onDismiss = { screenshotViewerIndex = null },
         )
-    }
-}
-
-@Composable
-internal fun BackButton(onBack: () -> Unit, modifier: Modifier = Modifier) {
-    val interaction = remember { MutableInteractionSource() }
-    Row(
-        modifier = modifier
-            .windowInsetsPadding(WindowInsets.safeDrawing)
-            .padding(start = 16.dp, top = 8.dp)
-            .crateFocus(shape = CircleShape, interactionSource = interaction, scaleOnFocus = 1.04f)
-            .defaultMinSize(minHeight = 48.dp)
-            .clip(CircleShape)
-            .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onBack)
-            .semantics { contentDescription = "Back" }
-            .padding(horizontal = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        ButtonGlyph("B")
-        Icon(Icons.AutoMirrored.Rounded.ArrowBack, null, tint = CrateColors.TextSecondary, modifier = Modifier.size(18.dp))
-        Text("Back", style = MaterialTheme.typography.labelMedium, color = CrateColors.TextSecondary)
     }
 }
 

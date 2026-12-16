@@ -29,8 +29,14 @@ import com.kayanne.retrocrate.domain.model.Platform
 import com.kayanne.retrocrate.feature.home.HeroSpotlight
 import com.kayanne.retrocrate.feature.detail.GameDetailUiState
 import com.kayanne.retrocrate.feature.detail.GamePage
-import com.kayanne.retrocrate.feature.detail.BackButton
+import com.kayanne.retrocrate.core.ui.BackButton
 import com.kayanne.retrocrate.feature.library.LibraryContent
+import com.kayanne.retrocrate.feature.downloads.DownloadsContent
+import com.kayanne.retrocrate.feature.downloads.DownloadsUiState
+import com.kayanne.retrocrate.feature.downloads.DownloadRow
+import com.kayanne.retrocrate.feature.downloads.FinishedRow
+import com.kayanne.retrocrate.data.download.DownloadCoordinator
+import com.kayanne.retrocrate.data.persistence.DownloadHistoryStore
 import com.kayanne.retrocrate.feature.library.LibraryFile
 import com.kayanne.retrocrate.feature.library.LibrarySort
 import com.kayanne.retrocrate.feature.library.LibraryTab
@@ -276,5 +282,46 @@ class ScreenRenderTest {
         compose.onRoot().captureRoboImage("build/outputs/roborazzi/library.png")
         settle()
         compose.onRoot().captureRoboImage("build/outputs/roborazzi/library.png")
+    }
+
+    @Composable
+    private fun DownloadsFrame() {
+        val inputMode = LocalInputModeManager.current
+        LaunchedEffect(Unit) { inputMode.requestInputMode(InputMode.Keyboard) }
+        val gb = 1024L * 1024 * 1024
+        val sotc = game("sotc", "Shadow of the Colossus", Platform.PS2, 2005, "Adventure", "Team Ico")
+        val oot = shelf[0]
+        val earthbound = shelf[5]
+        val goldeneye = game("goldeneye", "GoldenEye 007", Platform.N64, 1997, "Shooter", "Rare")
+        val now = System.currentTimeMillis()
+        fun done(g: Game, size: Long, ago: Long) = FinishedRow(
+            g, DownloadHistoryStore.Entry(g.id, g.title, g.platform.name, "${g.title}.zip", size, now - ago),
+            "content://x/tree/primary%3AROMs%2F${g.platform.name.lowercase()}",
+        )
+        val state = DownloadsUiState(
+            current = DownloadRow(sotc, DownloadState.InProgress((1.3 * gb).toLong(), (2.1 * gb).toLong()), DownloadCoordinator.DownloadInfo("sotc.iso", (2.1 * gb).toLong())),
+            upNext = listOf(
+                DownloadRow(earthbound, DownloadState.Queued(1), DownloadCoordinator.DownloadInfo("eb.zip", 4L * 1024 * 1024)),
+                DownloadRow(oot, DownloadState.Queued(2), DownloadCoordinator.DownloadInfo("oot.zip", 32L * 1024 * 1024)),
+                DownloadRow(goldeneye, DownloadState.Failed("Couldn't reach Vimm's Lair")),
+            ),
+            finished = listOf(
+                done(shelf[1], 540L * 1024 * 1024, 3_600_000),
+                done(shelf[2], 3L * 1024 * 1024, 90_000_000),
+                done(shelf[3], 1L * 1024 * 1024, 400_000_000),
+            ),
+        )
+        RetroCrateTheme { DownloadsContent(state, onBack = {}, onOpenGame = { _, _ -> }, onCancel = {}) }
+    }
+
+    @Test
+    fun downloads() {
+        compose.setContent { DownloadsFrame() }
+        settle()
+        compose.onNodeWithText("Stop").requestFocus()
+        settle()
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/downloads.png")
+        settle()
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/downloads.png")
     }
 }
