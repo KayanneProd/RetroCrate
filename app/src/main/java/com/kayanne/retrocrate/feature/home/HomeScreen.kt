@@ -116,17 +116,18 @@ internal fun HomeContent(
     BoxWithConstraints(
         Modifier
             .fillMaxSize()
-            .padding(top = contentPadding.calculateTopPadding(), bottom = contentPadding.calculateBottomPadding()),
+            .padding(top = contentPadding.calculateTopPadding()),
     ) {
         // A short viewport (the Thor's 6" screen) gets the compact spotlight and shelves.
-        val compact = maxHeight < CompactBelow
+        val compact = maxHeight - contentPadding.calculateBottomPadding() < CompactBelow
         val railHeight = if (compact) 124.dp else 140.dp
         val listState = rememberLazyListState()
         ScrollToTopWithTopBar(listState)
         LazyColumn(
             state = listState,
-            modifier = Modifier.fillMaxSize().fadingEdges(),
-            contentPadding = PaddingValues(bottom = 16.dp),
+            // Runs on under the hint bar, whose fade sits over it.
+            modifier = Modifier.fillMaxSize().fadingEdges(bottom = 0.dp),
+            contentPadding = PaddingValues(bottom = contentPadding.calculateBottomPadding() + 16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             // Always present so the spotlight fills in place rather than being prepended later.

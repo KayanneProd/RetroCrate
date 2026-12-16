@@ -42,8 +42,10 @@ is "it's on your device, in the right folder, ready for your launcher."
   switches.
 - **Forgiving:** destructive actions are undoable (snackbar Undo) rather than confirmed with a
   dialog, wherever possible.
-- **The D-pad reaches everything.** Scrolling lists sit *between* the top bar and the hint bar, never
-  underneath them: Compose can't move focus from the top bar into a lazy list that runs under it.
+- **The D-pad reaches everything.** Scrolling lists start *below* the top bar, never underneath it:
+  Compose can't move focus from the top bar into a lazy list that runs under it. (They may run on
+  under the hint bar, whose fade sits over them.) D-pad Up always returns to the top of the page
+  before reaching the tabs.
   `ControllerNavigationTest` walks the real frame with D-pad presses; extend it for new screens.
 
 ### Clarity

@@ -164,13 +164,14 @@ internal fun SearchContent(
                 state = listState,
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(top = contentPadding.calculateTopPadding(), bottom = contentPadding.calculateBottomPadding())
-                    .fadingEdges(),
+                    .padding(top = contentPadding.calculateTopPadding())
+                    // Runs on under the hint bar, whose fade sits over it (as in beta 1).
+                    .fadingEdges(bottom = 0.dp),
                 contentPadding = PaddingValues(
                     start = contentPadding.calculateStartPadding(layoutDirection),
                     end = contentPadding.calculateEndPadding(layoutDirection),
                     top = 16.dp,
-                    bottom = 24.dp,
+                    bottom = contentPadding.calculateBottomPadding() + 32.dp,
                 ),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {

@@ -84,9 +84,9 @@ internal fun BrowseContent(
                 packShelfRows(state.games, ShelfHeight, ShelfGap, maxWidth - Edge * 2)
             }
             LazyColumn(
-                // Starts below the back button and ends above the hints — see fadingEdges.
-                modifier = Modifier.fillMaxSize().padding(top = 56.dp, bottom = 40.dp).fadingEdges(),
-                contentPadding = PaddingValues(top = 8.dp, bottom = 32.dp),
+                // Starts below the back button (see fadingEdges) and runs on under the hint bar.
+                modifier = Modifier.fillMaxSize().padding(top = 56.dp).fadingEdges(bottom = 0.dp),
+                contentPadding = PaddingValues(top = 8.dp, bottom = 72.dp),
                 verticalArrangement = Arrangement.spacedBy(ShelfGap),
             ) {
                 item(key = "header") {

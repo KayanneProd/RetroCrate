@@ -13,7 +13,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 /**
- * Softens where a scrolling list is cut off by the top bar and the hint bar, so content dissolves
+ * Softens where a scrolling list is cut off by the top bar (and optionally the bottom), so content dissolves
  * into the edge instead of being sliced. Lists sit *between* the bars rather than under them: a
  * lazy list that runs under the top bar can't be entered from it with the D-pad.
  */
