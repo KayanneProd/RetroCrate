@@ -26,9 +26,9 @@ android {
         applicationId = "com.kayanne.retrocrate"
         minSdk = 24
         targetSdk = 36
-        versionCode = 19
+        versionCode = 20
         // The release workflow appends "-nightly.<run>+<sha>" to nightly builds.
-        versionName = "2.2.0-beta.6" + (System.getenv("RC_VERSION_SUFFIX") ?: "")
+        versionName = "2.2.0-beta.7" + (System.getenv("RC_VERSION_SUFFIX") ?: "")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 

@@ -15,6 +15,9 @@ import java.util.concurrent.TimeUnit
 private const val USER_AGENT =
     "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"
 
+private val IMAGE_USER_AGENT =
+    "RetroCrate/${com.kayanne.retrocrate.BuildConfig.VERSION_NAME} (Android; game catalog app)"
+
 private const val CACHE_SIZE_BYTES = 50L * 1024L * 1024L
 
 object HttpClient {
@@ -39,6 +42,20 @@ object HttpClient {
 
     fun get(): OkHttpClient = client
         ?: error("HttpClient not initialized. Call HttpClient.initialize(context) first.")
+
+    /**
+     * For pictures: names the app and its version, as image hosts ask of apps (Wikimedia's refuses
+     * a bare library User-Agent). No per-host cap: a screen of covers loads in parallel.
+     */
+    private val images: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                chain.proceed(chain.request().newBuilder().header("User-Agent", IMAGE_USER_AGENT).build())
+            }
+            .build()
+    }
+
+    fun imageClient(): OkHttpClient = images
 }
 
 private class UserAgentInterceptor : Interceptor {

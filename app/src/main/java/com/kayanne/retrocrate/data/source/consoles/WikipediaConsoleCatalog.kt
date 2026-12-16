@@ -56,11 +56,29 @@ object WikipediaConsoleCatalog {
         val description: String? = null,
     )
 
-    internal fun parse(body: String): List<Game> {
+    internal fun parse(body: String, today: Int = todayStamp()): List<Game> {
         val feed = json.decodeFromString<Feed>(body)
         return PLATFORMS.flatMap { platform ->
-            feed.consoles[platform.displayName].orEmpty().map { it.toGame(platform) }
+            feed.consoles[platform.displayName].orEmpty().filter { it.isOut(today) }.map { it.toGame(platform) }
         }.distinctBy { it.id }
+    }
+
+    /**
+     * Only games that are already out: there's nothing to download for an announced one. Known to
+     * be out when its release day has come, or, with only a year known, when that year is over.
+     * With no date at all, it isn't shown. Checked against today's date on the device, so a game
+     * appears on its release day, without waiting for the next weekly catalog.
+     */
+    private fun Entry.isOut(today: Int): Boolean = when {
+        date != null -> date <= today
+        year != null -> year < today / 10000
+        else -> false
+    }
+
+    private fun todayStamp(): Int {
+        val c = java.util.Calendar.getInstance()
+        return c.get(java.util.Calendar.YEAR) * 10000 +
+            (c.get(java.util.Calendar.MONTH) + 1) * 100 + c.get(java.util.Calendar.DAY_OF_MONTH)
     }
 
     private fun Entry.toGame(platform: Platform): Game = Game(

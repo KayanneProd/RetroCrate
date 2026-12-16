@@ -1,6 +1,10 @@
 package com.kayanne.retrocrate
 
 import android.app.Application
+import coil3.ImageLoader
+import coil3.PlatformContext
+import coil3.SingletonImageLoader
+import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import com.kayanne.retrocrate.data.network.HttpClient
 import com.kayanne.retrocrate.data.persistence.CatalogStore
 import com.kayanne.retrocrate.data.persistence.DownloadHistoryStore
@@ -16,7 +20,7 @@ import kotlinx.coroutines.SupervisorJob
 import com.kayanne.retrocrate.data.library.LocalLibrary
 import kotlinx.coroutines.launch
 
-class RetroCrateApp : Application() {
+class RetroCrateApp : Application(), SingletonImageLoader.Factory {
 
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -43,4 +47,12 @@ class RetroCrateApp : Application() {
             OpenVgdbSource.initialize(this@RetroCrateApp)
         }
     }
+
+    // Every picture goes through one loader that says which app is asking. Some image hosts
+    // (Wikimedia's, for one) refuse requests carrying a bare library User-Agent, so cover art
+    // from them never appeared.
+    override fun newImageLoader(context: PlatformContext): ImageLoader =
+        ImageLoader.Builder(context)
+            .components { add(OkHttpNetworkFetcherFactory(callFactory = { HttpClient.imageClient() })) }
+            .build()
 }

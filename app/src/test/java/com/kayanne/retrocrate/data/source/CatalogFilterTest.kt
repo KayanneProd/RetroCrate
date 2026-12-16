@@ -120,4 +120,27 @@ class CatalogFilterTest {
         assertFalse(quality.isRegionalCopy(red))
         assertFalse(quality.isRegionalCopy(blue))
     }
+
+    @Test
+    fun `a renamed release is caught when only its other name was looked up`() {
+        val bully = ps2("bully", "Bully", "USA")
+        val canis = ps2("canis", "Canis Canem Edit", "Europe, Australia")
+        // Only the European name reached the popularity data; "Bully" leads to the article by its name.
+        val stats = mapOf("canis canem edit" to WikiStat(30_000, "Bully (video game)", 2006))
+        val quality = CatalogQuality.from(listOf(bully, canis), stats)
+        assertTrue(quality.isRegionalCopy(canis))
+        assertFalse(quality.isRegionalCopy(bully))
+    }
+
+    @Test
+    fun `a name two articles share leads to neither`() {
+        val doomUsa = ps2("doom", "Doom", "USA")
+        val doomEu = ps2("doom-eu", "Doom 3", "Europe")
+        val stats = mapOf(
+            "doom 3" to WikiStat(1, "Doom (2016 video game)", 2016),
+            "doom 64" to WikiStat(1, "Doom (1993 video game)", 1993),
+        )
+        val quality = CatalogQuality.from(listOf(doomUsa, doomEu), stats)
+        assertFalse(quality.isRegionalCopy(doomEu))
+    }
 }

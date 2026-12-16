@@ -75,11 +75,18 @@ class CatalogQuality private constructor(
         }
 
         // Per console, games whose titles lead to the same Wikipedia article; within each group,
-        // every copy from a less preferred region than the best one there.
+        // every copy from a less preferred region than the best one there. A game also leads to an
+        // article named after it ("Bully" to "Bully (video game)"), so a renamed release is caught
+        // even when only its other name was looked up. A name two articles share leads to neither.
         private fun regionalCopies(games: List<Game>, stats: Map<String, WikiStat>): Set<String> {
+            val byName = stats.values.map { it.article }.distinct()
+                .groupBy { RomMatcher.normalizeTitle(it.replace(TRAILING_QUALIFIER, "")) }
+                .filterValues { it.size == 1 }
+                .mapValues { it.value.single() }
             val groups = HashMap<Pair<Any, String>, MutableList<Game>>()
             for (game in games) {
-                val article = stats[RomMatcher.normalizeTitle(game.title)]?.article ?: continue
+                val key = RomMatcher.normalizeTitle(game.title)
+                val article = stats[key]?.article ?: byName[key] ?: continue
                 groups.getOrPut(game.platform to article) { ArrayList(1) }.add(game)
             }
             val out = HashSet<String>()
@@ -90,6 +97,9 @@ class CatalogQuality private constructor(
             }
             return out
         }
+
+        // "Bully (video game)", "Doom (1993 video game)": the qualifier Wikipedia adds to a name.
+        private val TRAILING_QUALIFIER = Regex("\\s*\\([^)]*\\)$")
 
         private fun regionRankOf(game: Game): Int =
             game.sources.firstOrNull()?.region?.takeIf { it.isNotBlank() }

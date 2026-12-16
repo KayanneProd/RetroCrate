@@ -313,9 +313,10 @@ def main():
     log(f"{len(titles)} unique titles to look up")
 
     stats = add_views(lookup(titles))
-    # Every game found is kept: the app ranks them, and "has an article about a video game" is
-    # itself a useful, ever-current signal.
-    kept = {t: s for t, s in stats.items() if s["views"] > 0}
+    # Every game found is kept, views or not: the app ranks them, "has an article about a video
+    # game" is itself a useful signal, and the article links a game's regional names (Bully and
+    # Canis Canem Edit) whatever its views were this month, or if its views couldn't be read.
+    kept = stats
     out = {
         "generatedAt": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "days": DAYS,
