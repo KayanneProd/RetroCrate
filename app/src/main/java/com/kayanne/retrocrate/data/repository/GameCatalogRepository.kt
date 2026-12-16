@@ -15,7 +15,6 @@ import com.kayanne.retrocrate.data.source.consoles.WikipediaConsoleCatalog
 import com.kayanne.retrocrate.data.source.libretro.LibretroCatalogSource
 import com.kayanne.retrocrate.data.source.series.CatalogCollections
 import com.kayanne.retrocrate.data.source.series.GameSeries
-import com.kayanne.retrocrate.data.source.ddl.NxbrewIndex
 import com.kayanne.retrocrate.data.source.series.SeriesCollections
 import com.kayanne.retrocrate.data.source.popularity.PopularRanking
 import com.kayanne.retrocrate.data.source.popularity.WikipediaPopularity
@@ -230,7 +229,6 @@ object GameCatalogRepository : GameRepository {
             bgScope.launch { HosterLinks.refresh(context) }
             bgScope.launch { PublicTrackers.refresh(context) }
             bgScope.launch { GameSeries.refresh(context) }
-            bgScope.launch { NxbrewIndex.refresh(context) }
             bgScope.launch {
                 val before = WikipediaConsoleCatalog.games.value
                 WikipediaConsoleCatalog.refresh(context)

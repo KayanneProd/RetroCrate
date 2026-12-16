@@ -218,7 +218,7 @@ class NxbrewSourceTest {
     }
 
     @Test
-    fun `a listed page whose title matches is the confident pick`() {
+    fun `a search hit whose title matches is the confident pick`() {
         val listed = listOf(
             "https://nxbrew.net/deltarune-switch-nsp-update-eshop/" to "Deltarune Switch NSP + Update 1.07 (eShop)",
             "https://nxbrew.net/undertale-switch-nsp-update-eshop/" to "Undertale Switch NSP + Update (eShop)",
@@ -226,12 +226,6 @@ class NxbrewSourceTest {
         val games = NxbrewSource.rank(listed, "UNDERTALE", Platform.SWITCH)
         assertEquals(listOf("https://nxbrew.net/undertale-switch-nsp-update-eshop/"), games.map { it.pageUrl })
         assertTrue(games.single().confident)
-    }
-
-    @Test
-    fun `the published list reads its own format`() {
-        val list = NxbrewIndex.parse("""{"generated":"x","games":[{"id":26637,"t":"Undertale Switch NSP","u":"https://nxbrew.net/undertale-switch-nsp-update-eshop/"},{"id":3,"t":"","u":"https://nxbrew.net/x/"}]}""")
-        assertEquals(listOf(26637), list.map { it.id })
     }
 
     @Test

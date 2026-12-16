@@ -102,22 +102,9 @@ object NxbrewSource : RomSource {
     suspend fun searchGames(title: String, platform: Platform = Platform.SWITCH): List<NxbrewGame> =
         remembered(searches, "$platform|$title") { findGames(title, platform) }
 
-    // The published list first: it answers at once. NXBrew itself is asked only when the list has no
-    // clear match (a page newer than the list, or no list downloaded yet). Throws [NxbrewUnreachable]
-    // when NXBrew didn't answer and the list had nothing, so "couldn't ask" never reads as "not there".
+    // Throws [NxbrewUnreachable] when NXBrew didn't answer, so "couldn't ask" never reads as "not there".
     private suspend fun findGames(title: String, platform: Platform): List<NxbrewGame> = withContext(Dispatchers.IO) {
-        val listed = NxbrewIndex.entries.map { it.url to it.title }.filter { coverage(it.second, title) >= 0.5 }
-        val fromList = rank(listed, title, platform)
-        if (fromList.any { it.confident }) {
-            Log.i(TAG, "NXBrew list has \"$title\": ${fromList.size} candidate(s)")
-            return@withContext fromList
-        }
-        val asked = askNxbrew(title)
-        if (asked == null) {
-            if (fromList.isNotEmpty()) return@withContext fromList
-            throw NxbrewUnreachable()
-        }
-        rank((listed + asked).distinctBy { it.first }, title, platform)
+        rank(askNxbrew(title) ?: throw NxbrewUnreachable(), title, platform)
     }
 
     // NXBrew's search: its WordPress API (seconds) before its search page (up to a minute). Null when
