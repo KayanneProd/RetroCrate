@@ -75,6 +75,7 @@ fun HeroSpotlight(
     onDetails: (Game) -> Unit,
     onCurrent: (Game) -> Unit,
     modifier: Modifier = Modifier,
+    compact: Boolean = false,
 ) {
     if (featured.isEmpty()) return
     var index by remember(featured) { mutableIntStateOf(0) }
@@ -93,7 +94,7 @@ fun HeroSpotlight(
 
     Column(
         modifier = modifier
-            .padding(start = 40.dp, top = 20.dp)
+            .padding(start = 40.dp, top = if (compact) 12.dp else 20.dp)
             .widthIn(max = 470.dp)
             .onFocusChanged { hasFocus = it.hasFocus }
             .pointerInput(featured) {
@@ -120,30 +121,32 @@ fun HeroSpotlight(
                     Icon(Icons.Rounded.Star, null, tint = CrateColors.Gold, modifier = Modifier.size(15.dp))
                     Text("Featured", style = MaterialTheme.typography.labelMedium, color = CrateColors.Gold)
                 }
-                Spacer(Modifier.height(6.dp))
+                // Compact (a 6" handheld): one-line title and pitch, tighter rhythm, so the first
+                // shelf still shows below the spotlight.
+                Spacer(Modifier.height(if (compact) 4.dp else 6.dp))
                 Text(
                     text = shown.title,
-                    style = MaterialTheme.typography.displayLarge,
+                    style = if (compact) MaterialTheme.typography.displayMedium else MaterialTheme.typography.displayLarge,
                     color = CrateColors.Text,
-                    maxLines = 2,
+                    maxLines = if (compact) 1 else 2,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(if (compact) 6.dp else 10.dp))
                 GameMeta(shown)
                 val pitch = shown.description
                 if (!pitch.isNullOrBlank()) {
-                    Spacer(Modifier.height(10.dp))
+                    Spacer(Modifier.height(if (compact) 6.dp else 10.dp))
                     Text(
                         text = pitch,
                         style = MaterialTheme.typography.bodyMedium,
                         color = CrateColors.TextSecondary,
-                        maxLines = 2,
+                        maxLines = if (compact) 1 else 2,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
         }
-        Spacer(Modifier.height(18.dp))
+        Spacer(Modifier.height(if (compact) 14.dp else 18.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
             CrateButton(
                 text = "Install",
@@ -160,7 +163,7 @@ fun HeroSpotlight(
                 onClick = { scope.launch { LibraryStore.toggle(game.id) } },
             )
         }
-        Spacer(Modifier.height(18.dp))
+        Spacer(Modifier.height(if (compact) 12.dp else 18.dp))
         PagerBars(count = featured.size, current = index)
     }
 }

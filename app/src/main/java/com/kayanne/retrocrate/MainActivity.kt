@@ -9,6 +9,9 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import com.kayanne.retrocrate.core.designsystem.RetroCrateTheme
 import com.kayanne.retrocrate.navigation.RetroCrateApp
 
@@ -25,6 +28,22 @@ class MainActivity : ComponentActivity() {
             RetroCrateTheme {
                 RetroCrateApp()
             }
+        }
+        hideSystemBars()
+    }
+
+    // Dialogs and the keyboard can bring the bars back; hide them again whenever we regain focus.
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) hideSystemBars()
+    }
+
+    // Fullscreen, like a console store: the whole 1080p screen is the app. The top bar shows its own
+    // clock and battery; a swipe from the edge still reveals the system bars for a moment.
+    private fun hideSystemBars() {
+        WindowCompat.getInsetsController(window, window.decorView).apply {
+            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            hide(WindowInsetsCompat.Type.systemBars())
         }
     }
 

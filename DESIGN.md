@@ -42,6 +42,9 @@ is "it's on your device, in the right folder, ready for your launcher."
   switches.
 - **Forgiving:** destructive actions are undoable (snackbar Undo) rather than confirmed with a
   dialog, wherever possible.
+- **The D-pad reaches everything.** Scrolling lists sit *between* the top bar and the hint bar, never
+  underneath them: Compose can't move focus from the top bar into a lazy list that runs under it.
+  `ControllerNavigationTest` walks the real frame with D-pad presses; extend it for new screens.
 
 ### Clarity
 - **Content is the interface.** Box art and screenshots are the stars; chrome stays dark,
@@ -109,6 +112,9 @@ is "it's on your device, in the right folder, ready for your launcher."
   PNG on the JVM (Robolectric + Roborazzi, no emulator). Run with
   `RC_ART_DIR=<thumbnails> ./gradlew :app:testDebugUnitTest --tests '*ScreenRenderTest*' -Droborazzi.test.record=true`;
   output lands in `app/build/outputs/roborazzi/`. Compare against the mockup before shipping.
+- **Render at the Thor's real size:** the main screen is 1920×1080 px but only about **854×480 dp**
+  (~360 dpi), and the app runs fullscreen. Renders use that size and go through the real app frame
+  (`AppChrome`), so what they show is what the Thor shows.
 - **Sound:** UI sounds are original synthesis (`design/sounds/make_sounds.py`), never sampled from
   other products. Controller-driven only; touch stays silent; one toggle in Settings turns them off.
 - **Review every UI PR against §1–3**, and say in the PR how it meets each pillar (or why not).

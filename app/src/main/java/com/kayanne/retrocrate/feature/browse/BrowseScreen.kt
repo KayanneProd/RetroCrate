@@ -46,6 +46,7 @@ import com.kayanne.retrocrate.core.designsystem.CrateColors
 import com.kayanne.retrocrate.core.ui.AmbientBackdrop
 import com.kayanne.retrocrate.core.ui.BackButton
 import com.kayanne.retrocrate.core.ui.ControllerHints
+import com.kayanne.retrocrate.core.ui.fadingEdges
 import com.kayanne.retrocrate.core.ui.CrateButton
 import com.kayanne.retrocrate.core.ui.GameCapsule
 import com.kayanne.retrocrate.core.ui.Hint
@@ -83,8 +84,9 @@ internal fun BrowseContent(
                 packShelfRows(state.games, ShelfHeight, ShelfGap, maxWidth - Edge * 2)
             }
             LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(top = 64.dp, bottom = 72.dp),
+                // Starts below the back button and ends above the hints — see fadingEdges.
+                modifier = Modifier.fillMaxSize().padding(top = 56.dp, bottom = 40.dp).fadingEdges(),
+                contentPadding = PaddingValues(top = 8.dp, bottom = 32.dp),
                 verticalArrangement = Arrangement.spacedBy(ShelfGap),
             ) {
                 item(key = "header") {

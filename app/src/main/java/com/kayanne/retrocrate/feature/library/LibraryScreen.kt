@@ -60,8 +60,10 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.kayanne.retrocrate.core.designsystem.CrateColors
+import com.kayanne.retrocrate.core.ui.opticalCenter
 import com.kayanne.retrocrate.core.designsystem.style
 import com.kayanne.retrocrate.core.ui.AmbientBackdrop
+import com.kayanne.retrocrate.core.ui.fadingEdges
 import com.kayanne.retrocrate.core.ui.CrateButton
 import com.kayanne.retrocrate.core.ui.GameCapsule
 import com.kayanne.retrocrate.core.ui.crateFocus
@@ -174,12 +176,15 @@ internal fun LibraryContent(
             val rows = remember(shown, shelfWidth) { packShelfRows(shown, ShelfHeight, ShelfGap, shelfWidth) }
 
             LazyColumn(
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(top = contentPadding.calculateTopPadding(), bottom = contentPadding.calculateBottomPadding())
+                    .fadingEdges(),
                 contentPadding = PaddingValues(
                     start = contentPadding.calculateStartPadding(layoutDirection),
                     end = contentPadding.calculateEndPadding(layoutDirection),
-                    top = contentPadding.calculateTopPadding() + 16.dp,
-                    bottom = contentPadding.calculateBottomPadding() + 72.dp,
+                    top = 16.dp,
+                    bottom = 24.dp,
                 ),
                 verticalArrangement = Arrangement.spacedBy(ShelfGap),
             ) {
@@ -300,8 +305,8 @@ private fun TabPill(label: String, count: Int, selected: Boolean, onClick: () ->
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Text(label, style = MaterialTheme.typography.titleMedium, color = fg)
-        Text(count.toString(), style = MaterialTheme.typography.titleSmall, color = if (selected) CrateColors.Bg.copy(alpha = 0.7f) else CrateColors.TextTertiary)
+        Text(label, style = MaterialTheme.typography.titleMedium, color = fg, modifier = Modifier.opticalCenter(MaterialTheme.typography.titleMedium))
+        Text(count.toString(), style = MaterialTheme.typography.titleSmall, color = if (selected) CrateColors.Bg.copy(alpha = 0.7f) else CrateColors.TextTertiary, modifier = Modifier.opticalCenter(MaterialTheme.typography.titleMedium))
     }
 }
 
@@ -323,7 +328,7 @@ private fun SortControl(sort: LibrarySort, onClick: () -> Unit) {
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Icon(Icons.AutoMirrored.Rounded.Sort, null, tint = CrateColors.TextSecondary, modifier = Modifier.size(22.dp))
-        Text(sort.label, style = MaterialTheme.typography.titleSmall, color = CrateColors.TextSecondary)
+        Text(sort.label, style = MaterialTheme.typography.titleSmall, color = CrateColors.TextSecondary, modifier = Modifier.opticalCenter(MaterialTheme.typography.titleSmall))
     }
 }
 

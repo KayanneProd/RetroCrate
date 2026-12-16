@@ -82,16 +82,19 @@ fun CrateButton(
         if (icon != null) {
             Icon(icon, contentDescription = null, tint = content, modifier = Modifier.size(if (large) 24.dp else 20.dp))
         }
+        val labelStyle = if (large) MaterialTheme.typography.titleMedium else MaterialTheme.typography.labelLarge
         Text(
             text = text,
-            style = if (large) MaterialTheme.typography.titleMedium else MaterialTheme.typography.labelLarge,
+            style = labelStyle,
             color = content,
+            modifier = Modifier.opticalCenter(labelStyle),
         )
         if (detail != null) {
             Text(
                 text = detail,
                 style = MaterialTheme.typography.labelMedium,
                 color = content.copy(alpha = 0.72f),
+                modifier = Modifier.opticalCenter(labelStyle),
             )
         }
     }

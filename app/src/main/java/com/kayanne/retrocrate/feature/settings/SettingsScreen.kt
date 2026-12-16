@@ -159,7 +159,7 @@ internal fun SettingsContent(
         Modifier
             .fillMaxSize()
             .background(CrateColors.Bg)
-            .padding(top = contentPadding.calculateTopPadding() + 16.dp, bottom = 64.dp),
+            .padding(top = contentPadding.calculateTopPadding() + 16.dp, bottom = contentPadding.calculateBottomPadding() + 24.dp),
     ) {
         Column(
             Modifier.width(272.dp).fillMaxHeight().padding(start = 32.dp, end = 16.dp),

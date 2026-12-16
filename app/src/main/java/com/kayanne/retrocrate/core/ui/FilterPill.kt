@@ -59,7 +59,7 @@ fun FilterPill(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         if (accent != null) Box(Modifier.size(8.dp).clip(CircleShape).background(accent))
-        Text(label, style = MaterialTheme.typography.labelLarge, color = if (selected) CrateColors.Text else CrateColors.TextSecondary)
-        if (count != null) Text(count.toString(), style = MaterialTheme.typography.labelMedium, color = CrateColors.TextTertiary)
+        Text(label, style = MaterialTheme.typography.labelLarge, color = if (selected) CrateColors.Text else CrateColors.TextSecondary, modifier = Modifier.opticalCenter(MaterialTheme.typography.labelLarge))
+        if (count != null) Text(count.toString(), style = MaterialTheme.typography.labelMedium, color = CrateColors.TextTertiary, modifier = Modifier.opticalCenter(MaterialTheme.typography.labelLarge))
     }
 }

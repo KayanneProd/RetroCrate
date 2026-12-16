@@ -68,6 +68,9 @@ import com.kayanne.retrocrate.navigation.CrateTopBar
 import com.kayanne.retrocrate.navigation.TopLevelDestination
 import java.io.File
 import org.junit.Before
+import com.kayanne.retrocrate.navigation.AppChrome
+import com.kayanne.retrocrate.feature.home.HomeContent
+import com.kayanne.retrocrate.feature.home.HomeUiState
 import org.junit.Rule
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.input.InputMode
@@ -95,7 +98,8 @@ import org.robolectric.annotation.GraphicsMode
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [34], qualifiers = "w960dp-h540dp-land-xhdpi")
+// The Thor main screen: 1920x1080 at ~360 dpi, about 854x480 dp.
+@Config(sdk = [34], qualifiers = "w854dp-h480dp-land-360dpi")
 class ScreenRenderTest {
 
     @get:Rule
@@ -133,28 +137,22 @@ class ScreenRenderTest {
         val inputMode = LocalInputModeManager.current
         LaunchedEffect(Unit) { inputMode.requestInputMode(InputMode.Keyboard) }
         RetroCrateTheme {
-            Box(Modifier.fillMaxSize()) {
-                AmbientBackdrop(imageUrl = backdrop)
-                Column(Modifier.padding(top = 56.dp)) {
-                    HeroSpotlight(
-                        featured = listOf(chrono, shelf[2], shelf[0], shelf[1], shelf[5]),
-                        onInstall = {}, onDetails = {},
-                        onCurrent = { backdrop = it.screenshots.firstOrNull() ?: it.boxArtUrl },
-                        modifier = Modifier.padding(bottom = 16.dp),
-                    )
-                    GameRail(
-                        title = "New arrivals",
-                        subtitle = "Newest releases in the catalog",
-                        games = shelf,
-                        onGameClick = {},
-                        capsuleHeight = 120.dp,
+            // The real app frame around the real Home content.
+            AppChrome(topLevel = TopLevelDestination.HOME, onNavigateTop = {}, onOpenDownloads = {}) { padding ->
+                Box(Modifier.fillMaxSize()) {
+                    AmbientBackdrop(imageUrl = backdrop)
+                    HomeContent(
+                        uiState = HomeUiState(
+                            featured = listOf(chrono, shelf[2], shelf[0], shelf[1], shelf[5]),
+                            newArrivals = shelf,
+                            popular = shelf.reversed(),
+                        ),
+                        contentPadding = padding,
+                        onOpenGame = {}, onInstallGame = {}, onOpenBrowse = { _, _ -> }, onOpenCollections = {},
+                        onHeroGame = { backdrop = it.screenshots.firstOrNull() ?: it.boxArtUrl },
+                        onShelfGame = { backdrop = it.boxArtUrl },
                     )
                 }
-                CrateTopBar(current = TopLevelDestination.HOME, onNavigate = {}, onOpenDownloads = {}, modifier = Modifier.align(Alignment.TopStart))
-                ControllerHints(
-                    hints = listOf(Hint("A", "Select"), Hint("Y", "Search"), Hint("L1", "Prev tab"), Hint("R1", "Next tab")),
-                    modifier = Modifier.align(Alignment.BottomCenter),
-                )
             }
         }
     }
@@ -291,16 +289,11 @@ class ScreenRenderTest {
             ),
         )
         RetroCrateTheme {
-            Box(Modifier.fillMaxSize().background(CrateColors.Bg)) {
+            AppChrome(topLevel = TopLevelDestination.LIBRARY, onNavigateTop = {}, onOpenDownloads = {}) { padding ->
                 LibraryContent(
                     state = state, tab = tab, onTab = {}, platform = null, onPlatform = {},
-                    sort = LibrarySort.RECENT, onSort = {}, contentPadding = PaddingValues(top = 56.dp),
+                    sort = LibrarySort.RECENT, onSort = {}, contentPadding = padding,
                     onOpenGame = {}, onOpenFile = {}, onOpenSettings = {}, onOpenHome = {},
-                )
-                CrateTopBar(current = TopLevelDestination.LIBRARY, onNavigate = {}, onOpenDownloads = {}, modifier = Modifier.align(Alignment.TopStart))
-                ControllerHints(
-                    hints = listOf(Hint("A", "Select"), Hint("Y", "Search"), Hint("L1", "Prev tab"), Hint("R1", "Next tab")),
-                    modifier = Modifier.align(Alignment.BottomCenter),
                 )
             }
         }
@@ -403,16 +396,11 @@ class ScreenRenderTest {
         val inputMode = LocalInputModeManager.current
         LaunchedEffect(Unit) { inputMode.requestInputMode(InputMode.Keyboard) }
         RetroCrateTheme {
-            Box(Modifier.fillMaxSize().background(CrateColors.Bg)) {
+            AppChrome(topLevel = TopLevelDestination.SEARCH, onNavigateTop = {}, onOpenDownloads = {}) { padding ->
                 SearchContent(
                     query = query, state = state,
                     recentSearches = listOf("metroid", "chrono trigger", "castlevania", "sonic"),
-                    contentPadding = PaddingValues(top = 56.dp), actions = SearchActions(),
-                )
-                CrateTopBar(current = TopLevelDestination.SEARCH, onNavigate = {}, onOpenDownloads = {}, modifier = Modifier.align(Alignment.TopStart))
-                ControllerHints(
-                    hints = listOf(Hint("A", "Select"), Hint("Y", "Search"), Hint("L1", "Prev tab"), Hint("R1", "Next tab")),
-                    modifier = Modifier.align(Alignment.BottomCenter),
+                    contentPadding = padding, actions = SearchActions(),
                 )
             }
         }
@@ -468,16 +456,11 @@ class ScreenRenderTest {
                 PlatformFolderRow(p, if (set) "content://x/tree/primary%3AROMs%2F${p.name.lowercase()}" else null)
             }
         RetroCrateTheme {
-            Box(Modifier.fillMaxSize().background(CrateColors.Bg)) {
+            AppChrome(topLevel = TopLevelDestination.SETTINGS, onNavigateTop = {}, onOpenDownloads = {}) { padding ->
                 SettingsContent(
                     section = section, onSection = {},
                     values = SettingsValues(folders, uiSounds = true, scrollHaptics = false, debrid = DebridSettings(realDebridApiKey = "ABCD1234EF56"), version = "2.0.1"),
-                    actions = SettingsActions(), contentPadding = PaddingValues(top = 56.dp),
-                )
-                CrateTopBar(current = TopLevelDestination.SETTINGS, onNavigate = {}, onOpenDownloads = {}, modifier = Modifier.align(Alignment.TopStart))
-                ControllerHints(
-                    hints = listOf(Hint("A", "Select"), Hint("Y", "Search"), Hint("L1", "Prev tab"), Hint("R1", "Next tab")),
-                    modifier = Modifier.align(Alignment.BottomCenter),
+                    actions = SettingsActions(), contentPadding = padding,
                 )
             }
         }

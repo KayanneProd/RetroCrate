@@ -43,6 +43,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
@@ -62,6 +65,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.kayanne.retrocrate.core.designsystem.CrateColors
 import com.kayanne.retrocrate.core.designsystem.style
 import com.kayanne.retrocrate.core.ui.AmbientBackdrop
+import com.kayanne.retrocrate.core.ui.fadingEdges
 import com.kayanne.retrocrate.core.ui.CoverStrip
 import com.kayanne.retrocrate.core.ui.CrateButton
 import com.kayanne.retrocrate.core.ui.CrateIconButton
@@ -82,6 +86,8 @@ fun SearchScreen(
     contentPadding: PaddingValues,
     onOpenGame: (String) -> Unit,
     onOpenCollection: (String) -> Unit,
+    focusField: Boolean = false,
+    onFieldFocused: () -> Unit = {},
     viewModel: SearchViewModel = viewModel(),
 ) {
     val query by viewModel.query.collectAsStateWithLifecycle()
@@ -92,6 +98,8 @@ fun SearchScreen(
         state = uiState,
         recentSearches = recentSearches,
         contentPadding = contentPadding,
+        focusField = focusField,
+        onFieldFocused = onFieldFocused,
         actions = SearchActions(
             onQueryChange = viewModel::onQueryChange,
             onSearch = viewModel::onSearch,
@@ -130,6 +138,8 @@ internal fun SearchContent(
     recentSearches: List<String>,
     contentPadding: PaddingValues,
     actions: SearchActions,
+    focusField: Boolean = false,
+    onFieldFocused: () -> Unit = {},
 ) {
     var focusedArt by remember { mutableStateOf<String?>(null) }
     val layoutDirection = LocalLayoutDirection.current
@@ -146,12 +156,15 @@ internal fun SearchContent(
             val onFocused: (Game) -> Unit = { focusedArt = it.boxArtUrl }
 
             LazyColumn(
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(top = contentPadding.calculateTopPadding(), bottom = contentPadding.calculateBottomPadding())
+                    .fadingEdges(),
                 contentPadding = PaddingValues(
                     start = contentPadding.calculateStartPadding(layoutDirection),
                     end = contentPadding.calculateEndPadding(layoutDirection),
-                    top = contentPadding.calculateTopPadding() + 16.dp,
-                    bottom = contentPadding.calculateBottomPadding() + 72.dp,
+                    top = 16.dp,
+                    bottom = 24.dp,
                 ),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
@@ -162,6 +175,8 @@ internal fun SearchContent(
                         onQueryChange = actions.onQueryChange,
                         onSearch = actions.onSearch,
                         onClear = actions.onClear,
+                        focusField = focusField,
+                        onFieldFocused = onFieldFocused,
                         modifier = Modifier.padding(horizontal = Edge),
                     )
                 }
@@ -265,9 +280,20 @@ private fun SearchField(
     onSearch: () -> Unit,
     onClear: () -> Unit,
     modifier: Modifier = Modifier,
+    focusField: Boolean = false,
+    onFieldFocused: () -> Unit = {},
 ) {
     val keyboard = LocalSoftwareKeyboardController.current
     var focused by remember { mutableStateOf(false) }
+    val fieldFocus = remember { FocusRequester() }
+    // Y lands here ready to type: the field takes focus and the keyboard comes up, in one press.
+    LaunchedEffect(focusField) {
+        if (focusField) {
+            fieldFocus.requestFocus()
+            keyboard?.show()
+            onFieldFocused()
+        }
+    }
     val shape = RoundedCornerShape(14.dp)
     Row(
         modifier = modifier
@@ -291,6 +317,7 @@ private fun SearchField(
             keyboardActions = KeyboardActions(onSearch = { onSearch(); keyboard?.hide() }),
             modifier = Modifier
                 .weight(1f)
+                .focusRequester(fieldFocus)
                 .onFocusChanged { focused = it.isFocused }
                 .semantics { contentDescription = "Search games" },
             decorationBox = { inner ->

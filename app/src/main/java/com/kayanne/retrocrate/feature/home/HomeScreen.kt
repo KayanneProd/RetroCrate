@@ -2,6 +2,7 @@ package com.kayanne.retrocrate.feature.home
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -38,6 +39,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.kayanne.retrocrate.core.designsystem.CrateColors
 import com.kayanne.retrocrate.core.ui.AmbientBackdrop
+import com.kayanne.retrocrate.core.ui.fadingEdges
 import com.kayanne.retrocrate.core.ui.CategoryCard
 import com.kayanne.retrocrate.core.ui.CategoryVisuals
 import com.kayanne.retrocrate.core.ui.CollectionCard
@@ -77,7 +79,7 @@ fun HomeScreen(
                 message = (uiState.status as LoadStatus.Error).message,
                 onRetry = viewModel::refresh,
             )
-            else -> CatalogContent(
+            else -> HomeContent(
                 uiState = uiState,
                 contentPadding = contentPadding,
                 onOpenGame = onOpenGame,
@@ -95,8 +97,10 @@ private data class Backdrop(val url: String?, val sharp: Boolean) {
     fun orBox(game: Game) = if (url != null) this else Backdrop(game.boxArtUrl, sharp = false)
 }
 
+private val CompactBelow = 460.dp
+
 @Composable
-private fun CatalogContent(
+internal fun HomeContent(
     uiState: HomeUiState,
     contentPadding: PaddingValues,
     onOpenGame: (String) -> Unit,
@@ -106,94 +110,107 @@ private fun CatalogContent(
     onHeroGame: (Game) -> Unit,
     onShelfGame: (Game) -> Unit,
 ) {
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(top = contentPadding.calculateTopPadding(), bottom = 56.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+    BoxWithConstraints(
+        Modifier
+            .fillMaxSize()
+            .padding(top = contentPadding.calculateTopPadding(), bottom = contentPadding.calculateBottomPadding()),
     ) {
-        // Always present so the spotlight fills in place rather than being prepended later.
-        item("hero") {
-            HeroSpotlight(
-                featured = uiState.featured,
-                onInstall = { onInstallGame(it.id) },
-                onDetails = { onOpenGame(it.id) },
-                onCurrent = onHeroGame,
-                modifier = Modifier.padding(bottom = 20.dp),
-            )
-        }
-        if (uiState.switchSync is SwitchSyncState.Updating) {
-            item("updating-notice") { UpdatingNotice() }
-        }
-        if (uiState.newArrivals.isNotEmpty()) {
-            item("new-arrivals") {
-                GameRail(
-                    title = "New arrivals",
-                    subtitle = "Newest releases in the catalog",
-                    games = uiState.newArrivals,
-                    onGameClick = { onOpenGame(it.id) },
-                    onGameFocused = onShelfGame,
-                    onSeeAllClick = { onOpenBrowse("new", "New Arrivals") },
+        // A short viewport (the Thor's 6" screen) gets the compact spotlight and shelves.
+        val compact = maxHeight < CompactBelow
+        val railHeight = if (compact) 124.dp else 140.dp
+        LazyColumn(
+            modifier = Modifier.fillMaxSize().fadingEdges(),
+            contentPadding = PaddingValues(bottom = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            // Always present so the spotlight fills in place rather than being prepended later.
+            item("hero") {
+                HeroSpotlight(
+                    featured = uiState.featured,
+                    onInstall = { onInstallGame(it.id) },
+                    onDetails = { onOpenGame(it.id) },
+                    onCurrent = onHeroGame,
+                    compact = compact,
+                    modifier = Modifier.padding(bottom = if (compact) 12.dp else 20.dp),
                 )
             }
-        }
-        if (uiState.popular.isNotEmpty()) {
-            item("popular") {
-                GameRail(
-                    title = "Popular now",
-                    games = uiState.popular,
-                    onGameClick = { onOpenGame(it.id) },
-                    onGameFocused = onShelfGame,
-                )
+            if (uiState.switchSync is SwitchSyncState.Updating) {
+                item("updating-notice") { UpdatingNotice() }
             }
-        }
-        if (uiState.collections.isNotEmpty()) {
-            item("collections") {
-                CollectionRail(
-                    collections = uiState.collections,
-                    onOpenCollection = { onOpenBrowse("collection", it) },
-                    onSeeAll = onOpenCollections,
-                )
+            if (uiState.newArrivals.isNotEmpty()) {
+                item("new-arrivals") {
+                    GameRail(
+                        title = "New arrivals",
+                        subtitle = "Newest releases in the catalog",
+                        games = uiState.newArrivals,
+                        onGameClick = { onOpenGame(it.id) },
+                        onGameFocused = onShelfGame,
+                        capsuleHeight = railHeight,
+                        onSeeAllClick = { onOpenBrowse("new", "New Arrivals") },
+                    )
+                }
             }
-        }
-        if (uiState.platforms.isNotEmpty()) {
-            item("platform-cards") {
-                CategoryRow(
-                    title = "Browse by platform",
-                    cards = uiState.platforms.map { platform ->
-                        CategoryCardData(
-                            label = platform.displayName,
-                            icon = CategoryVisuals.platformIcon(platform),
-                            accent = CategoryVisuals.accentFor(platform.name),
-                            onClick = { onOpenBrowse("platform", platform.name) },
-                        )
-                    },
-                )
+            if (uiState.popular.isNotEmpty()) {
+                item("popular") {
+                    GameRail(
+                        title = "Popular now",
+                        games = uiState.popular,
+                        onGameClick = { onOpenGame(it.id) },
+                        onGameFocused = onShelfGame,
+                        capsuleHeight = railHeight,
+                    )
+                }
             }
-        }
-        if (uiState.genres.isNotEmpty()) {
-            item("genre-cards") {
-                CategoryRow(
-                    title = "Browse by genre",
-                    cards = uiState.genres.map { genre ->
-                        CategoryCardData(
-                            label = genre,
-                            icon = CategoryVisuals.genreIcon(genre),
-                            accent = CategoryVisuals.accentFor(genre),
-                            onClick = { onOpenBrowse("genre", genre) },
-                        )
-                    },
-                )
+            if (uiState.collections.isNotEmpty()) {
+                item("collections") {
+                    CollectionRail(
+                        collections = uiState.collections,
+                        onOpenCollection = { onOpenBrowse("collection", it) },
+                        onSeeAll = onOpenCollections,
+                    )
+                }
             }
-        }
-        if (uiState.discover.isNotEmpty()) {
-            item("discover") {
-                GameRail(
-                    title = "Discover",
-                    subtitle = "A random dig through the crate",
-                    games = uiState.discover,
-                    onGameClick = { onOpenGame(it.id) },
-                    onGameFocused = onShelfGame,
-                )
+            if (uiState.platforms.isNotEmpty()) {
+                item("platform-cards") {
+                    CategoryRow(
+                        title = "Browse by platform",
+                        cards = uiState.platforms.map { platform ->
+                            CategoryCardData(
+                                label = platform.displayName,
+                                icon = CategoryVisuals.platformIcon(platform),
+                                accent = CategoryVisuals.accentFor(platform.name),
+                                onClick = { onOpenBrowse("platform", platform.name) },
+                            )
+                        },
+                    )
+                }
+            }
+            if (uiState.genres.isNotEmpty()) {
+                item("genre-cards") {
+                    CategoryRow(
+                        title = "Browse by genre",
+                        cards = uiState.genres.map { genre ->
+                            CategoryCardData(
+                                label = genre,
+                                icon = CategoryVisuals.genreIcon(genre),
+                                accent = CategoryVisuals.accentFor(genre),
+                                onClick = { onOpenBrowse("genre", genre) },
+                            )
+                        },
+                    )
+                }
+            }
+            if (uiState.discover.isNotEmpty()) {
+                item("discover") {
+                    GameRail(
+                        title = "Discover",
+                        subtitle = "A random dig through the crate",
+                        games = uiState.discover,
+                        onGameClick = { onOpenGame(it.id) },
+                        onGameFocused = onShelfGame,
+                        capsuleHeight = railHeight,
+                    )
+                }
             }
         }
     }

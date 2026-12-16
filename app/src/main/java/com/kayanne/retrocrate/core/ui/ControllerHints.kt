@@ -46,7 +46,7 @@ fun ControllerHints(hints: List<Hint>, modifier: Modifier = Modifier, fade: Bool
         hints.forEach { hint ->
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                 ButtonGlyph(hint.button)
-                Text(hint.action, style = MaterialTheme.typography.labelMedium, color = CrateColors.TextSecondary)
+                Text(hint.action, style = MaterialTheme.typography.labelMedium, color = CrateColors.TextSecondary, modifier = Modifier.opticalCenter(MaterialTheme.typography.labelMedium))
             }
         }
     }
@@ -64,6 +64,6 @@ fun ButtonGlyph(label: String, modifier: Modifier = Modifier) {
             .padding(horizontal = if (shoulder) 5.dp else 0.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(label, color = CrateColors.Bg, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+        Text(label, color = CrateColors.Bg, fontSize = 11.sp, lineHeight = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.opticalCenter(11.sp))
     }
 }

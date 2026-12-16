@@ -16,8 +16,9 @@ import kotlin.random.Random
 /**
  * Console-style navigation sounds (DESIGN.md §1 Delight). Original synthesized blips — see
  * design/sounds/make_sounds.py. They're driven by controller key events (the analog stick arrives
- * as D-pad keys), so touch stays silent. Off entirely when Settings → Interface sounds is off. Played on the "sonification" usage so
- * they follow the system/notification volume, not the media volume.
+ * as D-pad keys), so touch stays silent. Off entirely when Settings → Interface sounds is off.
+ * Played on the game usage, so they follow the media volume — the volume rocker a handheld player
+ * actually uses — and aren't silenced by Do Not Disturb the way system sounds are.
  */
 object UiSounds {
     enum class Sound(val res: Int, val volume: Float) {
@@ -40,7 +41,7 @@ object UiSounds {
     fun initialize(context: Context) {
         if (pool != null) return
         val attrs = AudioAttributes.Builder()
-            .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
+            .setUsage(AudioAttributes.USAGE_GAME)
             .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
             .build()
         val p = SoundPool.Builder().setMaxStreams(4).setAudioAttributes(attrs).build()

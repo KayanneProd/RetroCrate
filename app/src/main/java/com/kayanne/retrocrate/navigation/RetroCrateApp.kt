@@ -37,6 +37,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -67,9 +69,11 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.kayanne.retrocrate.core.designsystem.CrateColors
+import com.kayanne.retrocrate.core.ui.opticalCenter
 import com.kayanne.retrocrate.core.ui.ButtonGlyph
 import com.kayanne.retrocrate.core.ui.ControllerHints
 import com.kayanne.retrocrate.core.ui.Hint
+import com.kayanne.retrocrate.core.ui.StatusCluster
 import com.kayanne.retrocrate.core.ui.UiSounds
 import com.kayanne.retrocrate.core.ui.crateFocus
 import com.kayanne.retrocrate.data.download.DownloadCoordinator
@@ -85,6 +89,7 @@ import com.kayanne.retrocrate.feature.search.SearchScreen
 import com.kayanne.retrocrate.feature.settings.SettingsScreen
 
 private val TopBarHeight = 56.dp
+private val HintBarHeight = 40.dp
 
 @Composable
 fun RetroCrateApp() {
@@ -93,45 +98,19 @@ fun RetroCrateApp() {
     val currentDestination = backStackEntry?.destination
     val topLevel = currentDestination.topLevel()
 
-    // Top-level screens draw under the (translucent) top bar so the backdrop runs edge to edge;
-    // this padding tells them where their content starts.
-    val statusTop = WindowInsets.systemBars.asPaddingValues().calculateTopPadding()
-    val contentPadding = PaddingValues(top = statusTop + TopBarHeight)
-
     DownloadChimes()
+    // Set by the Y shortcut, cleared by Search once its field has focus.
+    var focusSearchField by remember { mutableStateOf(false) }
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(CrateColors.Bg)
-            .onPreviewKeyEvent { event ->
-                if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                val code = event.key.nativeKeyCode
-                val firstPress = event.nativeKeyEvent.repeatCount == 0
-                // Navigation sounds — observe only, never consume.
-                when (code) {
-                    AndroidKeyEvent.KEYCODE_DPAD_UP, AndroidKeyEvent.KEYCODE_DPAD_DOWN,
-                    AndroidKeyEvent.KEYCODE_DPAD_LEFT, AndroidKeyEvent.KEYCODE_DPAD_RIGHT,
-                    -> UiSounds.onNavigate()
-                    AndroidKeyEvent.KEYCODE_BUTTON_A, AndroidKeyEvent.KEYCODE_DPAD_CENTER, AndroidKeyEvent.KEYCODE_ENTER,
-                    -> if (firstPress) UiSounds.play(UiSounds.Sound.Select)
-                    AndroidKeyEvent.KEYCODE_BUTTON_B, AndroidKeyEvent.KEYCODE_BACK,
-                    -> if (firstPress) UiSounds.play(UiSounds.Sound.Back)
-                }
-                // Shoulder buttons switch tabs; Y jumps to Search — DESIGN.md §1 Usability.
-                if (topLevel == null || !firstPress) return@onPreviewKeyEvent false
-                val tabs = TopLevelDestination.entries
-                val target = when (code) {
-                    AndroidKeyEvent.KEYCODE_BUTTON_L1 -> tabs[(topLevel.ordinal - 1 + tabs.size) % tabs.size]
-                    AndroidKeyEvent.KEYCODE_BUTTON_R1 -> tabs[(topLevel.ordinal + 1) % tabs.size]
-                    AndroidKeyEvent.KEYCODE_BUTTON_Y -> TopLevelDestination.SEARCH
-                    else -> return@onPreviewKeyEvent false
-                }
-                UiSounds.play(UiSounds.Sound.Tab)
-                navController.navigateTopLevel(target)
-                true
-            },
-    ) {
+    AppChrome(
+        topLevel = topLevel,
+        onNavigateTop = { navController.navigateTopLevel(it) },
+        onSearchShortcut = {
+            focusSearchField = true
+            navController.navigateTopLevel(TopLevelDestination.SEARCH)
+        },
+        onOpenDownloads = { navController.navigate(DownloadsRoute) },
+    ) { contentPadding ->
         NavHost(
             navController = navController,
             startDestination = HomeRoute,
@@ -173,6 +152,8 @@ fun RetroCrateApp() {
                     contentPadding = contentPadding,
                     onOpenGame = { gameId -> navController.navigate(GameDetailRoute(gameId)) },
                     onOpenCollection = { keyword -> navController.navigate(BrowseRoute("collection", keyword)) },
+                    focusField = focusSearchField,
+                    onFieldFocused = { focusSearchField = false },
                 )
             }
             composable<SettingsRoute> {
@@ -192,11 +173,66 @@ fun RetroCrateApp() {
             }
         }
 
+    }
+}
+
+/**
+ * The app frame around every screen: the top bar and controller hints on top-level screens, and
+ * the controller shortcuts and navigation sounds for all of them. [content] gets the padding that
+ * keeps it clear of the bars. Separate from the NavHost so tests can render it around a screen.
+ */
+@Composable
+internal fun AppChrome(
+    topLevel: TopLevelDestination?,
+    onNavigateTop: (TopLevelDestination) -> Unit,
+    onOpenDownloads: () -> Unit,
+    onSearchShortcut: () -> Unit = { onNavigateTop(TopLevelDestination.SEARCH) },
+    content: @Composable (PaddingValues) -> Unit,
+) {
+    // Top-level screens draw under the (translucent) top bar so the backdrop runs edge to edge;
+    // this padding tells them where their content starts — and where the hint bar begins.
+    val statusTop = WindowInsets.systemBars.asPaddingValues().calculateTopPadding()
+    val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val contentPadding = PaddingValues(top = statusTop + TopBarHeight, bottom = navBottom + HintBarHeight)
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(CrateColors.Bg)
+            .onPreviewKeyEvent { event ->
+                if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                val code = event.key.nativeKeyCode
+                val firstPress = event.nativeKeyEvent.repeatCount == 0
+                // Navigation sounds — observe only, never consume.
+                when (code) {
+                    AndroidKeyEvent.KEYCODE_DPAD_UP, AndroidKeyEvent.KEYCODE_DPAD_DOWN,
+                    AndroidKeyEvent.KEYCODE_DPAD_LEFT, AndroidKeyEvent.KEYCODE_DPAD_RIGHT,
+                    -> UiSounds.onNavigate()
+                    AndroidKeyEvent.KEYCODE_BUTTON_A, AndroidKeyEvent.KEYCODE_DPAD_CENTER, AndroidKeyEvent.KEYCODE_ENTER,
+                    -> if (firstPress) UiSounds.play(UiSounds.Sound.Select)
+                    AndroidKeyEvent.KEYCODE_BUTTON_B, AndroidKeyEvent.KEYCODE_BACK,
+                    -> if (firstPress) UiSounds.play(UiSounds.Sound.Back)
+                }
+                // Shoulder buttons switch tabs; Y jumps to Search — DESIGN.md §1 Usability.
+                if (topLevel == null || !firstPress) return@onPreviewKeyEvent false
+                val tabs = TopLevelDestination.entries
+                when (code) {
+                    AndroidKeyEvent.KEYCODE_BUTTON_L1 -> onNavigateTop(tabs[(topLevel.ordinal - 1 + tabs.size) % tabs.size])
+                    AndroidKeyEvent.KEYCODE_BUTTON_R1 -> onNavigateTop(tabs[(topLevel.ordinal + 1) % tabs.size])
+                    AndroidKeyEvent.KEYCODE_BUTTON_Y -> onSearchShortcut()
+                    else -> return@onPreviewKeyEvent false
+                }
+                UiSounds.play(UiSounds.Sound.Tab)
+                true
+            },
+    ) {
+        content(contentPadding)
+
         if (topLevel != null) {
             CrateTopBar(
                 current = topLevel,
-                onNavigate = { navController.navigateTopLevel(it) },
-                onOpenDownloads = { navController.navigate(DownloadsRoute) },
+                onNavigate = onNavigateTop,
+                onOpenDownloads = onOpenDownloads,
                 modifier = Modifier.align(Alignment.TopStart),
             )
             ControllerHints(
@@ -262,6 +298,8 @@ internal fun CrateTopBar(
         }
         ButtonGlyph("R1")
         Spacer(Modifier.weight(1f))
+        StatusCluster()
+        Spacer(Modifier.width(16.dp))
         DownloadPill(onClick = onOpenDownloads)
     }
 }
@@ -287,6 +325,7 @@ private fun Wordmark() {
         )
         Text(
             "RETROCRATE",
+            modifier = Modifier.opticalCenter(MaterialTheme.typography.labelLarge),
             style = MaterialTheme.typography.labelLarge,
             fontWeight = FontWeight.Bold,
             letterSpacing = 1.6.sp,
@@ -324,6 +363,7 @@ private fun TopTab(label: String, selected: Boolean, onClick: () -> Unit) {
             label,
             style = MaterialTheme.typography.titleSmall,
             color = if (selected) CrateColors.Text else CrateColors.TextSecondary,
+            modifier = Modifier.opticalCenter(MaterialTheme.typography.titleSmall),
         )
     }
 }
@@ -392,13 +432,13 @@ private fun DownloadPill(onClick: () -> Unit) {
             color = CrateColors.Text,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.width(IntrinsicLabelWidth(label)),
+            modifier = Modifier.width(IntrinsicLabelWidth(label)).opticalCenter(MaterialTheme.typography.labelMedium),
         )
     }
 }
 
-// Cap the pill so a long title can't push the tabs; short labels stay snug.
-private fun IntrinsicLabelWidth(label: String) = (label.length * 7.5f).coerceIn(60f, 240f).dp
+// Cap the pill so a long title can't push the tabs off a 6" screen; short labels stay snug.
+private fun IntrinsicLabelWidth(label: String) = (label.length * 7.5f).coerceIn(60f, 170f).dp
 
 private fun NavDestination?.topLevel(): TopLevelDestination? {
     if (this == null) return null

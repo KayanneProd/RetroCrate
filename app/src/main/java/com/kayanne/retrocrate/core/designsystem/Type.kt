@@ -2,6 +2,7 @@ package com.kayanne.retrocrate.core.designsystem
 
 import androidx.compose.material3.Typography
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -23,12 +24,17 @@ val BarlowDisplay = FontFamily(
     Font(R.font.barlow_semicondensed_bold, FontWeight.Bold),
 )
 
+// Extra line height split evenly above and below. The default splits it by ascent:descent, which
+// with Barlow's tall ascent pushes every label down.
+private val CenteredLines = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None)
+
 private fun display(size: Int, line: Int) = TextStyle(
     fontFamily = BarlowDisplay,
     fontWeight = FontWeight.Bold,
     fontSize = size.sp,
     lineHeight = line.sp,
     letterSpacing = (-0.01).em,
+    lineHeightStyle = CenteredLines,
 )
 
 private fun ui(size: Number, line: Int, weight: FontWeight, tracking: Double = 0.0) = TextStyle(
@@ -37,6 +43,7 @@ private fun ui(size: Number, line: Int, weight: FontWeight, tracking: Double = 0
     fontSize = size.toFloat().sp,
     lineHeight = line.sp,
     letterSpacing = tracking.em,
+    lineHeightStyle = CenteredLines,
 )
 
 val Typography = Typography(
