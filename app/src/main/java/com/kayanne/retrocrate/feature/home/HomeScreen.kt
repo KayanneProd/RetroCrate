@@ -26,6 +26,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import com.kayanne.retrocrate.core.ui.ShelfScroll
 import com.kayanne.retrocrate.core.ui.scrollsToTopOnFocus
 import com.kayanne.retrocrate.core.ui.ScrollToTopWithTopBar
 import com.kayanne.retrocrate.core.ui.scrollsToEndOnDown
@@ -296,12 +297,14 @@ private fun CollectionRail(
 ) {
     Column {
         SectionHeader(title = "Collections", subtitle = "Series and franchises", onSeeAllClick = onSeeAll)
-        LazyRow(
-            contentPadding = PaddingValues(start = 40.dp, end = 40.dp, top = 12.dp, bottom = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            items(collections, key = { it.id }) { collection ->
-                CollectionCard(collection = collection, onClick = { onOpenCollection(collection.id) }, width = 200.dp)
+        ShelfScroll(edge = 40.dp) {
+            LazyRow(
+                contentPadding = PaddingValues(start = 40.dp, end = 40.dp, top = 12.dp, bottom = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                items(collections, key = { it.id }) { collection ->
+                    CollectionCard(collection = collection, onClick = { onOpenCollection(collection.id) }, width = 200.dp)
+                }
             }
         }
     }
@@ -311,12 +314,14 @@ private fun CollectionRail(
 private fun CategoryRow(title: String, cards: List<CategoryCardData>) {
     Column {
         SectionHeader(title = title)
-        LazyRow(
-            contentPadding = PaddingValues(start = 40.dp, end = 40.dp, top = 12.dp, bottom = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            items(cards, key = { it.label }) { card ->
-                CategoryCard(label = card.label, icon = card.icon, accent = card.accent, onClick = card.onClick)
+        ShelfScroll(edge = 40.dp) {
+            LazyRow(
+                contentPadding = PaddingValues(start = 40.dp, end = 40.dp, top = 12.dp, bottom = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                items(cards, key = { it.label }) { card ->
+                    CategoryCard(label = card.label, icon = card.icon, accent = card.accent, onClick = card.onClick)
+                }
             }
         }
     }

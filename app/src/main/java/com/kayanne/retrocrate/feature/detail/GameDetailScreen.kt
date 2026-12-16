@@ -70,6 +70,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -412,12 +414,26 @@ private fun InstallControl(
     onOpenDownloads: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val phase = state.phase()
+    // Install becomes the progress pill (and later "On your device"): the button that held the
+    // D-pad selection goes away, and the selection would go with it, leaving the controller on
+    // nothing. When this control had the selection, it moves to whatever replaces the button.
+    var holdsFocus by remember { mutableStateOf(false) }
+    val requesters = remember { mutableMapOf<Phase, FocusRequester>() }
+    fun requesterFor(p: Phase) = requesters.getOrPut(p) { FocusRequester() }
+    LaunchedEffect(phase) {
+        if (holdsFocus) {
+            withFrameNanos { } // the new content is laid out and can take focus
+            runCatching { requesterFor(phase).requestFocus() }
+        }
+    }
     AnimatedContent(
-        targetState = state.phase(),
+        targetState = phase,
         transitionSpec = { fadeIn() togetherWith fadeOut() },
         label = "install",
-        modifier = modifier,
+        modifier = modifier.onFocusChanged { holdsFocus = it.hasFocus },
     ) { phase ->
+        val take = Modifier.focusRequester(requesterFor(phase))
         when (phase) {
             Phase.Idle -> CrateButton(
                 text = "Install",
@@ -425,6 +441,7 @@ private fun InstallControl(
                 style = CrateButtonStyle.Go,
                 large = true,
                 onClick = onInstall,
+                modifier = take,
             )
             Phase.Failed -> CrateButton(
                 text = "Try again",
@@ -432,6 +449,7 @@ private fun InstallControl(
                 style = CrateButtonStyle.Go,
                 large = true,
                 onClick = onInstall,
+                modifier = take,
             )
             Phase.Done -> CrateButton(
                 text = "On your device",
@@ -439,10 +457,22 @@ private fun InstallControl(
                 detail = "Ready for your launcher",
                 large = true,
                 onClick = onOpenDownloads,
+                modifier = take,
             )
-            Phase.Active -> Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                ProgressPill(state, onClick = onOpenDownloads)
-                CrateIconButton(icon = Icons.Rounded.Stop, label = "Stop download", onClick = onStop, large = true)
+            Phase.Active -> Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    ProgressPill(state, onClick = onOpenDownloads, modifier = take)
+                    CrateIconButton(icon = Icons.Rounded.Stop, label = "Stop download", onClick = onStop, large = true)
+                }
+                // Where it's coming from: with several sources racing, it's worth knowing who won.
+                (state as? DownloadState.InProgress)?.source?.let { source ->
+                    Text(
+                        "From $source",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = CrateColors.TextSecondary,
+                        modifier = Modifier.padding(start = 24.dp),
+                    )
+                }
             }
         }
     }
@@ -534,7 +564,7 @@ private fun DownloadState.phase() = when (this) {
 }
 
 @Composable
-private fun ProgressPill(state: DownloadState, onClick: () -> Unit) {
+private fun ProgressPill(state: DownloadState, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val fraction: Float? = when (state) {
         is DownloadState.InProgress -> state.bytesTotal?.takeIf { it > 0 }?.let { state.bytesDone.toFloat() / it }
         is DownloadState.Preparing -> state.progress
@@ -553,7 +583,7 @@ private fun ProgressPill(state: DownloadState, onClick: () -> Unit) {
     val animated by animateFloatAsState(fraction ?: 0f, crateSpring(), label = "progress")
     val interaction = remember { MutableInteractionSource() }
     Box(
-        modifier = Modifier
+        modifier = modifier
             .crateFocus(shape = CircleShape, glow = CrateColors.GoLight, interactionSource = interaction)
             .height(56.dp)
             .width(320.dp)

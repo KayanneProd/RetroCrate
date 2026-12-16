@@ -69,6 +69,8 @@ object DownloadCoordinator {
     }
 
     private val _downloads = MutableStateFlow<Map<String, DownloadState>>(emptyMap())
+    // Which site each running download comes from, for the progress shown on screen.
+    private val sourceOf = java.util.concurrent.ConcurrentHashMap<String, String>()
 
     // One download at a time; the rest wait their turn and show their place in line.
     private val queue = DownloadQueue { waiting ->
@@ -279,6 +281,7 @@ object DownloadCoordinator {
             return
         }
         Log.i(TAG, "Downloading ${game.title} from ${resolved.siteName}: ${resolved.downloadUrl}")
+        sourceOf[game.id] = resolved.siteName
 
         // A multi-volume set (a big game split for its file host): fetch every volume, then open them
         // together. The player sees one download with one progress bar.
@@ -1284,7 +1287,9 @@ object DownloadCoordinator {
         // Once a stop is in flight, ignore the coroutine's trailing progress/error updates — cancel()
         // has already set the final (absent) state and these would just flicker it back.
         if (gameId in cancelling) return
-        _downloads.update { it + (gameId to state) }
+        // Every progress update names where the file comes from, without each call site passing it.
+        val named = if (state is DownloadState.InProgress && state.source == null) state.copy(source = sourceOf[gameId]) else state
+        _downloads.update { it + (gameId to named) }
     }
 
     private fun mimeFor(filename: String): String {

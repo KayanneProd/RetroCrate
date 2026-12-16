@@ -167,6 +167,7 @@ private fun CurrentCard(row: DownloadRow, onStop: () -> Unit, onOpen: () -> Unit
     val rate = rememberTransferRate(row.game.id, done)
     val overline = when (state) {
         is DownloadState.Preparing -> state.message
+        is DownloadState.InProgress -> state.source?.let { "Downloading from $it" } ?: "Downloading"
         else -> "Downloading"
     }
     val interaction = remember { MutableInteractionSource() }
@@ -337,7 +338,8 @@ private fun UpNextRow(row: DownloadRow, onOpen: () -> Unit, onRetry: () -> Unit,
         }
         else -> {
             val status = when (s) {
-                is DownloadState.InProgress -> s.bytesTotal?.takeIf { it > 0 }?.let { "${(s.bytesDone * 100 / it)}%" } ?: formatBytes(s.bytesDone)
+                is DownloadState.InProgress -> (s.bytesTotal?.takeIf { it > 0 }?.let { "${(s.bytesDone * 100 / it)}%" } ?: formatBytes(s.bytesDone)) +
+                    (s.source?.let { " from $it" } ?: "")
                 is DownloadState.Preparing -> s.message
                 else -> ""
             }

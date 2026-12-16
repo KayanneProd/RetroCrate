@@ -36,6 +36,61 @@ class ParseTest(unittest.TestCase):
         self.assertIsNotNone(self.stats["Superman 64"])
 
 
+class NamesTest(unittest.TestCase):
+    def test_catalog_names_become_wikipedias(self):
+        self.assertEqual("The Legend of Zelda: Ocarina of Time", bp.wiki_title("Legend of Zelda, The - Ocarina of Time"))
+        self.assertEqual("The Legend of Zelda: Breath of the Wild", bp.wiki_title("The Legend of Zelda\u2122: Breath of the Wild"))
+        self.assertEqual("Grand Theft Auto: San Andreas", bp.wiki_title("Grand Theft Auto - San Andreas"))
+        self.assertEqual("Halo 3", bp.wiki_title("Halo 3"))
+
+    def test_described_by_genre_is_still_a_game(self):
+        self.assertTrue(bp.is_single_game("2017 action-adventure game"))
+        self.assertTrue(bp.is_single_game("1998 video game"))
+        self.assertFalse(bp.is_single_game("1985 board game"))
+        self.assertFalse(bp.is_single_game("Video game series"))
+        self.assertFalse(bp.is_single_game("1992 film by Ralph Bakshi"))
+
+
+class QueryTest(unittest.TestCase):
+    def test_a_rate_limited_answer_is_retried_not_read_as_no_games(self):
+        answers = [
+            {"error": {"code": "ratelimited"}},
+            {"batchcomplete": True, "query": {"pages": [{"title": "Halo 3", "description": "2007 video game"}]}},
+        ]
+        calls = []
+        real_get, real_sleep = bp.http_get, bp.time.sleep
+        bp.http_get = lambda url, **kw: (calls.append(url), json.dumps(answers[len(calls) - 1]).encode())[1]
+        bp.time.sleep = lambda s: None
+        try:
+            stats, _ = bp.query(["Halo 3"])
+        finally:
+            bp.http_get, bp.time.sleep = real_get, real_sleep
+        self.assertEqual(2, len(calls))
+        self.assertEqual("Halo 3", stats["Halo 3"]["article"])
+
+
+class RemakeTest(unittest.TestCase):
+    def test_a_remake_gets_its_own_article(self):
+        stats = {"The Legend of Zelda: Ocarina of Time": {"article": "The Legend of Zelda: Ocarina of Time", "year": 1998}}
+        dated = [("The Legend of Zelda: Ocarina of Time", 2026, "The Legend of Zelda: Ocarina of Time (2026 video game)"),
+                 ("Halo 3", 2007, "Halo 3")]
+        asked = []
+
+        def fake_query(names):
+            asked.extend(names)
+            return {n: {"article": n, "year": 2026} for n in names}, []
+        real = bp.query
+        bp.query = fake_query
+        try:
+            out = bp.remake_stats(dated, dict(stats))
+        finally:
+            bp.query = real
+        self.assertEqual(["The Legend of Zelda: Ocarina of Time (2026 video game)", "Halo 3"], asked)
+        self.assertEqual("The Legend of Zelda: Ocarina of Time (2026 video game)",
+                         out["The Legend of Zelda: Ocarina of Time (2026)"]["article"])
+        self.assertEqual(1998, out["The Legend of Zelda: Ocarina of Time"]["year"])
+
+
 class ViewsTest(unittest.TestCase):
     def test_sums_the_daily_counts(self):
         body = {"items": [{"views": 120}, {"views": 30}, {"views": None}]}

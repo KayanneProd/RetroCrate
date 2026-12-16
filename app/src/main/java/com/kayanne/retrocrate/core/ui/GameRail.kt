@@ -29,18 +29,20 @@ fun GameRail(
 ) {
     Column(modifier = modifier) {
         SectionHeader(title = title, subtitle = subtitle, onSeeAllClick = onSeeAllClick)
-        LazyRow(
-            contentPadding = PaddingValues(start = 40.dp, end = 40.dp, top = 12.dp, bottom = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
-            verticalAlignment = Alignment.Bottom,
-        ) {
-            items(items = games, key = { it.id }) { game ->
-                GameCapsule(
-                    game = game,
-                    onClick = { onGameClick(game) },
-                    height = capsuleHeight,
-                    onFocused = onGameFocused,
-                )
+        ShelfScroll(edge = 40.dp) {
+            LazyRow(
+                contentPadding = PaddingValues(start = 40.dp, end = 40.dp, top = 12.dp, bottom = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                verticalAlignment = Alignment.Bottom,
+            ) {
+                items(items = games, key = { it.id }) { game ->
+                    GameCapsule(
+                        game = game,
+                        onClick = { onGameClick(game) },
+                        height = capsuleHeight,
+                        onFocused = onGameFocused,
+                    )
+                }
             }
         }
     }

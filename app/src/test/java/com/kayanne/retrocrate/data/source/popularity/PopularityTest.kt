@@ -77,4 +77,19 @@ class PopularityTest {
         assertEquals(listOf("new", "old"), first)
         assertEquals(first, PopularRanking.mostPopular(PopularRanking.rank(games, stats), 2).map { it.id })
     }
+
+    @Test
+    fun aRemakeCountsItsOwnArticleAndShowsAsRecent() {
+        val original = game("oot-n64", "The Legend of Zelda: Ocarina of Time", 1998, Platform.N64)
+        val remake = game("oot-sw2", "The Legend of Zelda: Ocarina of Time", 2026, Platform.SWITCH_2)
+        val stats = WikipediaPopularity.parse(
+            """{"stats":{
+              "The Legend of Zelda: Ocarina of Time":{"views":40000,"article":"The Legend of Zelda: Ocarina of Time","year":1998},
+              "The Legend of Zelda: Ocarina of Time (2026)":{"views":90000,"article":"The Legend of Zelda: Ocarina of Time (2026 video game)","year":2026}
+            }}""",
+        )
+        val ranked = PopularRanking.rank(listOf(original, remake), stats)
+        assertEquals(listOf("oot-sw2"), PopularRanking.popularNow(ranked, 2026, 10).map { it.id })
+        assertEquals(listOf("oot-n64"), PopularRanking.trendingClassics(ranked, 2026, 10).map { it.id })
+    }
 }

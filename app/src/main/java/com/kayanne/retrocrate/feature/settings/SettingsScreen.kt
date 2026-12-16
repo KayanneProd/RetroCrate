@@ -72,6 +72,7 @@ import com.kayanne.retrocrate.core.designsystem.style
 import com.kayanne.retrocrate.core.ui.CrateButton
 import com.kayanne.retrocrate.core.ui.CrateIconButton
 import com.kayanne.retrocrate.core.ui.crateFocus
+import com.kayanne.retrocrate.core.ui.dpadLeavesTextField
 import com.kayanne.retrocrate.data.persistence.ArchiveAccount
 import com.kayanne.retrocrate.data.persistence.CatalogFilters
 import com.kayanne.retrocrate.data.persistence.CrashLog
@@ -411,6 +412,7 @@ private fun DebridKey(provider: String, current: String?, onSave: (String) -> Un
                         modifier = Modifier
                             .fillMaxWidth()
                             .onFocusChanged { focused = it.isFocused }
+                            .dpadLeavesTextField(text = { text })
                             .semantics { contentDescription = "$provider API key" },
                         decorationBox = { inner ->
                             if (text.isEmpty()) {
@@ -525,6 +527,7 @@ private fun TextBox(
             modifier = Modifier
                 .fillMaxWidth()
                 .onFocusChanged { focused = it.isFocused }
+                .dpadLeavesTextField(text = { value })
                 .semantics { contentDescription = "archive.org $label" },
             decorationBox = { inner ->
                 if (value.isEmpty()) Text(label, style = MaterialTheme.typography.bodyMedium, color = CrateColors.TextSecondary)

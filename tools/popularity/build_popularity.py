@@ -52,6 +52,7 @@ USER_AGENT = "RetroCrate-popularity/1.0 (weekly batch job for a personal game ca
 ENGLISH_REGION_WORDS = ("usa", "world", "europe", "australia", "canada", "uk", "united kingdom", "united states")
 JUNK_TAG = re.compile(r"\((demo|beta|proto|prototype|sample|debug|test)", re.I)
 BATCH = 50          # the API's limit on titles per request
+PAUSE = 0.5         # between lookups: Wikimedia asks bots to go one request at a time, unhurried
 
 
 def log(*args):
@@ -63,6 +64,21 @@ def is_english(region):
         return True
     r = region.lower()
     return any(w in r for w in ENGLISH_REGION_WORDS)
+
+
+COMMA_ARTICLE = re.compile(r"^(.*?),\s*(The|A|An)(\s+-\s+.*)?$")
+TRADEMARKS = re.compile(r"[\u2122\u00ae\u00a9]")
+
+
+def wiki_title(title):
+    """A catalog name as Wikipedia writes it: "Legend of Zelda, The - Ocarina of Time" and
+    "The Legend of Zelda™ - Ocarina of Time" are both "The Legend of Zelda: Ocarina of Time"."""
+    t = TRADEMARKS.sub("", title).strip()
+    m = COMMA_ARTICLE.match(t)
+    if m:
+        t = f"{m.group(2)} {m.group(1)}{m.group(3) or ''}"
+    t = re.sub(r"\s+-\s+", ": ", t)
+    return re.sub(r"\s+", " ", t).strip()
 
 
 def dedupe_key(title):
@@ -143,7 +159,8 @@ def console_titles():
     except Exception as e:  # not published yet, or unreachable: the other sources still count
         log(f"consoles.json: {e}")
         return []
-    titles = [g["title"] for games in doc.get("consoles", {}).values() for g in games if g.get("title")]
+    titles = [(g["title"], g.get("year"), g.get("article"))
+              for games in doc.get("consoles", {}).values() for g in games if g.get("title")]
     log(f"consoles.json: {len(titles)} titles")
     return titles
 
@@ -158,19 +175,24 @@ def switch_titles():
         # guessing — every game is looked up, and Wikipedia decides which ones matter.
         if not name or entry.get("isDemo") or not tid.endswith("000"):
             continue
-        titles.append(name)
+        date = entry.get("releaseDate")
+        titles.append((name, int(str(date)[:4]) if date and str(date)[:4].isdigit() else None, None))
     log(f"titledb: {len(titles)} titles")
     return titles
 
 
 # ---- Wikipedia ------------------------------------------------------------------------------
 
+NOT_A_VIDEO_GAME = ("series", "franchise", "list of", "character", "company", "developer", "publisher",
+                    "console", "board game", "card game", "tabletop", "game show", "film", "novel")
+
+
 def is_single_game(description):
+    """'1998 video game', and also '2017 action-adventure game', but not a series or a board game."""
     d = (description or "").lower()
-    if "video game" not in d:
+    if "video game" not in d and not re.search(r"\b(19[5-9]\d|20\d\d)\b.*\bgame\b", d):
         return False
-    return not any(w in d for w in ("series", "franchise", "list of", "character", "company",
-                                    "developer", "publisher", "console"))
+    return not any(w in d for w in NOT_A_VIDEO_GAME)
 
 
 def year_in(description):
@@ -207,12 +229,19 @@ def query(titles):
         "prop": "description", "maxlag": "5",
         "titles": "|".join(titles),
     })
-    for attempt in range(8):
+    for attempt in range(10):
         try:
             body = json.loads(http_get(f"{WIKI_API}?{params}"))
-            if body.get("error", {}).get("code") == "maxlag":
-                time.sleep(5)
+            # Any error (maxlag, ratelimited, ...) or an answer without results means "ask again
+            # later", never "these games have no article": reading it that way once dropped most of
+            # the catalog without a word.
+            if body.get("error") or "query" not in body:
+                code = (body.get("error") or {}).get("code", "no results")
+                wait = 5 * (attempt + 1)
+                log(f"Wikipedia said {code}; waiting {wait}s")
+                time.sleep(wait)
                 continue
+            time.sleep(PAUSE)
             return parse(body, titles)
         except urllib.error.HTTPError as e:
             wait = int(e.headers.get("Retry-After") or 0) or 5 * (attempt + 1)
@@ -267,23 +296,60 @@ def add_views(stats):
 
 
 def lookup(titles):
-    """Resolves titles to video-game articles, one request at a time as Wikimedia asks."""
+    """Resolves titles to video-game articles, one request at a time as Wikimedia asks. Each title
+    is asked in Wikipedia's own form (wiki_title); the result is keyed by the catalog's name."""
+    asked = {}
+    for t in titles:
+        asked.setdefault(wiki_title(t), []).append(t)
+    names = list(asked)
     stats, not_a_game = {}, []
-    batches = [titles[i:i + BATCH] for i in range(0, len(titles), BATCH)]
+    batches = [names[i:i + BATCH] for i in range(0, len(names), BATCH)]
     for i, batch in enumerate(batches, 1):
         found, other = query(batch)
-        stats.update({t: s for t, s in found.items() if s})
-        not_a_game += other
+        for name, stat in found.items():
+            if stat:
+                for t in asked[name]:
+                    stats[t] = stat
+        not_a_game += [t for name in other for t in asked[name]]
         if i % 50 == 0:
             log(f"  {i}/{len(batches)} batches, {len(stats)} games so far")
     # "Cool World" is the film; "Cool World (video game)" redirects to the game.
-    retries = {f"{t} (video game)": t for t in not_a_game}
+    retries = {f"{wiki_title(t)} (video game)": t for t in not_a_game}
     alts = list(retries)
     for i in range(0, len(alts), BATCH):
         found, _ = query(alts[i:i + BATCH])
         for alt, stat in found.items():
             if stat:
                 stats[retries[alt]] = stat
+    return stats
+
+
+def remake_stats(dated, stats):
+    """Remakes and reboots share their original's name ("The Legend of Zelda: Ocarina of Time",
+    1998 and 2026), so the name alone finds the original's article. For a catalog game released
+    years after the article it found, Wikipedia's own name for the newer game ("... (2026 video
+    game)") is looked up, or the exact article when the catalog source knows it. A hit is stored
+    as "Title (2026)", which the app checks before the plain title."""
+    wanted = {}
+    for title, year, article in dated:
+        if not year:
+            continue
+        base = stats.get(title)
+        if article and (not base or base["article"] != article):
+            wanted.setdefault(article, (title, year))
+        elif base and base.get("year") and year - base["year"] > 1:
+            wanted.setdefault(f"{wiki_title(title)} ({year} video game)", (title, year))
+    names = list(wanted)
+    found_count = 0
+    for i in range(0, len(names), BATCH):
+        found, _ = query(names[i:i + BATCH])
+        for name, stat in found.items():
+            title, year = wanted[name]
+            base = stats.get(title)
+            if stat and (not base or base["article"] != stat["article"]):
+                stats[f"{title} ({year})"] = stat
+                found_count += 1
+    log(f"remakes: {found_count} of {len(names)} found")
     return stats
 
 
@@ -303,7 +369,8 @@ def main():
     args = ap.parse_args()
 
     started = time.time()
-    all_titles = openvgdb_titles() + libretro_titles() + switch_titles() + console_titles()
+    dated = switch_titles() + console_titles()  # (title, year, article or None)
+    all_titles = openvgdb_titles() + libretro_titles() + [t for t, _, _ in dated]
     unique = {}
     for t in all_titles:
         unique.setdefault(dedupe_key(t), t)
@@ -312,7 +379,7 @@ def main():
         titles = titles[: args.limit]
     log(f"{len(titles)} unique titles to look up")
 
-    stats = add_views(lookup(titles))
+    stats = add_views(remake_stats(dated, lookup(titles)))
     # Every game found is kept, views or not: the app ranks them, "has an article about a video
     # game" is itself a useful signal, and the article links a game's regional names (Bully and
     # Canis Canem Edit) whatever its views were this month, or if its views couldn't be read.

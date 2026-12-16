@@ -322,14 +322,23 @@ object GameCatalogRepository : GameRepository {
             .flowOn(Dispatchers.Default)
             .stateIn(bgScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
+    // The carousel: what people are playing right now. Only recent releases (the same "recent" as
+    // Popular now), most looked-up first, so a decades-old classic never takes the banner.
+    private fun featuredFrom(ranked: List<PopularRanking.Ranked>): List<Game> =
+        PopularRanking.popularNow(
+            ranked.filter { it.game.sources.isNotEmpty() && it.game.boxArtUrl != null },
+            currentYear(),
+            FEATURED_COUNT,
+        )
+
     private fun currentYear(): Int = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
 
-    // The carousel: the most looked-up games in the catalog right now, in rank order. It only changes
-    // when the weekly popularity numbers do. Before the first popularity file arrives (a first
+    // The carousel: the most looked-up recent games right now, in rank order (featuredFrom). It only
+    // changes when the weekly popularity numbers do. Before the first popularity file arrives (a first
     // launch offline), the newest releases stand in so Home never opens on an empty banner.
     override fun observeFeatured(): Flow<List<Game>> =
         combine(filteredCatalog, ranked) { games, ranked ->
-            val top = PopularRanking.mostPopular(ranked.filter { it.game.sources.isNotEmpty() && it.game.boxArtUrl != null }, FEATURED_COUNT)
+            val top = featuredFrom(ranked)
             top.ifEmpty { newArrivalsFrom(games.filter { it.boxArtUrl != null && it.sources.isNotEmpty() }, FEATURED_COUNT) }
         }.flowOn(Dispatchers.Default)
 
@@ -349,7 +358,11 @@ object GameCatalogRepository : GameRepository {
     // Recent games people are looking up this month. Empty (the rail hides) until the first
     // popularity refresh lands — better no rail than a made-up one.
     override fun observePopular(): Flow<List<Game>> =
-        ranked.map { PopularRanking.popularNow(it, currentYear(), RAIL_COUNT) }.flowOn(Dispatchers.Default)
+        ranked.map { ranked ->
+            // The carousel already leads with the very top of this list; the rail carries on from it.
+            val featured = featuredFrom(ranked).mapTo(HashSet()) { it.id }
+            PopularRanking.popularNow(ranked, currentYear(), RAIL_COUNT + featured.size).filter { it.id !in featured }.take(RAIL_COUNT)
+        }.flowOn(Dispatchers.Default)
 
     // Older games getting attention this month.
     fun observeTrendingClassics(): Flow<List<Game>> =

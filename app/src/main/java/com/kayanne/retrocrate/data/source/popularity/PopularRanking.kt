@@ -24,11 +24,20 @@ internal object PopularRanking {
         return games
             .asSequence()
             .filter { it.boxArtUrl != null }
-            .mapNotNull { game -> stats[RomMatcher.normalizeTitle(game.title)]?.let { Ranked(game, it) } }
+            .mapNotNull { game -> statOf(game, stats)?.let { Ranked(game, it) } }
             .filter { it.stat.views > 0 }
             .groupBy { it.stat.article }
             .map { (_, copies) -> copies.bestCopy() }
             .sortedByDescending { it.stat.views }
+    }
+
+    /**
+     * A game's own entry: a remake shares its original's name, so the popularity job also files it
+     * under "Title (Year)" (its own article), checked first. Otherwise the title's entry.
+     */
+    fun statOf(game: Game, stats: Map<String, WikiStat>): WikiStat? {
+        val key = RomMatcher.normalizeTitle(game.title)
+        return game.releaseYear?.let { stats["$key $it"] } ?: stats[key]
     }
 
     fun popularNow(ranked: List<Ranked>, currentYear: Int, limit: Int): List<Game> =
