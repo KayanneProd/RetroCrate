@@ -255,7 +255,7 @@ object DownloadCoordinator {
                     return
                 }
             // Auto, fast path: a directly-downloadable URL (Vimm's, a cached debrid torrent, or IA).
-            else -> DownloadSourceResolver.resolve(game)
+            else -> DownloadSourceResolver.resolve(game, context)
         }
 
         // Auto, slow path: nothing was instantly available — have debrid fetch the torrent server-side
@@ -329,17 +329,26 @@ object DownloadCoordinator {
             // failing and making the player start a multi-GB download over.
             val validator = response.header("ETag")?.takeUnless { it.startsWith("W/") }
                 ?: response.header("Last-Modified")
-            val resuming = ResumingInputStream(
-                initial = body.byteStream(),
-                isCancelled = { game.id in cancelling },
-                waitBeforeRetry = { attempt ->
-                    Log.w(TAG, "Connection lost for ${game.title}; retry $attempt")
-                    waitToReconnect(context, game.id, attempt)
-                },
-                onResumed = { offset -> Log.i(TAG, "Resumed ${game.title} at $offset bytes") },
-                reopen = { offset -> reopenAt(game.id, request, offset, validator) },
-            )
-            val counting = CountingInputStream(resuming)
+            // Hosts that cap each connection get the file in parallel parts, when they serve byte
+            // ranges; everything else streams over the one connection already open.
+            val parallel = parallelStream(game, context, resolved, response.request, total, validator)
+            val wire: InputStream = if (parallel != null) {
+                body.close()
+                parallel
+            } else {
+                ResumingInputStream(
+                    initial = body.byteStream(),
+                    isCancelled = { game.id in cancelling },
+                    waitBeforeRetry = { attempt ->
+                        Log.w(TAG, "Connection lost for ${game.title}; retry $attempt")
+                        waitToReconnect(context, game.id, attempt)
+                    },
+                    onResumed = { offset -> Log.i(TAG, "Resumed ${game.title} at $offset bytes") },
+                    reopen = { offset -> reopenAt(game.id, request, offset, validator) },
+                )
+            }
+            val started = System.nanoTime()
+            val counting = CountingInputStream(wire)
 
             // Trust the server's real filename for format detection — Vimm's serves larger/disc games
             // as .7z (not the .zip our resolver guesses), and the extension decides the decompressor.
@@ -360,6 +369,7 @@ object DownloadCoordinator {
                 archiveName.endsWith(".rar", ignoreCase = true)
             ) {
                 extractNativeArchive(game, context, tree, archiveName, counting, total, multiFile)
+                recordSpeedIfDone(game, context, resolved.siteName, counting.count, started)
                 return
             }
 
@@ -374,6 +384,7 @@ object DownloadCoordinator {
                             readEntry = { ais.read(it) },
                         )
                     }
+                    recordSpeedIfDone(game, context, resolved.siteName, counting.count, started)
                     return
                 }
             }
@@ -429,6 +440,7 @@ object DownloadCoordinator {
                 return
             }
             if (!verifyRom(game, context, outFile, rom.romName)) return
+            SourceSpeeds.record(context, resolved.siteName, counting.count, System.nanoTime() - started)
             update(game.id, DownloadState.Completed(outFile.uri.toString()))
             DownloadHistoryStore.add(
                 context,
@@ -1104,6 +1116,48 @@ object DownloadCoordinator {
         val backoff = minOf(2_000L shl (attempt - 1).coerceAtMost(4), 30_000L)
         val until = System.currentTimeMillis() + backoff
         while (gameId !in cancelling && System.currentTimeMillis() < until) Thread.sleep(250)
+    }
+
+    // Remembers how fast this source delivered, once the game is actually on the device.
+    private fun recordSpeedIfDone(game: Game, context: Context, site: String, bytes: Long, startedNanos: Long) {
+        if (_downloads.value[game.id] is DownloadState.Completed) {
+            SourceSpeeds.record(context, site, bytes, System.nanoTime() - startedNanos)
+        }
+    }
+
+    // A parallel-parts stream for a host that allows several connections, after checking with a
+    // one-byte request that it really serves ranges of this file (at the address any redirect led
+    // to, so the parts skip the redirect). Null means stream it over one connection instead.
+    private fun parallelStream(
+        game: Game,
+        context: Context,
+        resolved: ResolvedDownload,
+        fileRequest: Request,
+        total: Long?,
+        validator: String?,
+    ): InputStream? {
+        if (resolved.connections <= 1 || total == null || total < 2 * ParallelRangeInputStream.DEFAULT_PART_SIZE) return null
+        val probe = fileRequest.newBuilder().header("Range", "bytes=0-0").build()
+        val ranged = runCatching {
+            downloadClient.newCall(probe).execute().use { it.code == 206 }
+        }.getOrDefault(false)
+        if (!ranged) {
+            Log.i(TAG, "${resolved.siteName} doesn't serve ranges here; one connection for ${game.title}")
+            return null
+        }
+        Log.i(TAG, "Downloading ${game.title} over ${resolved.connections} connections")
+        return ParallelRangeInputStream(
+            client = downloadClient,
+            request = fileRequest,
+            total = total,
+            validator = validator,
+            connections = resolved.connections,
+            isCancelled = { game.id in cancelling },
+            waitBeforeRetry = { attempt ->
+                Log.w(TAG, "A part of ${game.title} lost its connection; retry $attempt")
+                waitToReconnect(context, game.id, attempt)
+            },
+        )
     }
 
     // Asks the server for the rest of the file from [offset]. Null when it can't continue from there

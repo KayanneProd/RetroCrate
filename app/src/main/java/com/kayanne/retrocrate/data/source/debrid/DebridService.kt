@@ -76,8 +76,11 @@ internal fun pickDebridSet(files: List<DebridFile>, query: ResolveQuery): List<D
     return ArchiveVolumes.setOf(members.first(), members) { it.name }
 }
 
+// Debrid services serve a file to one person over several connections at once.
+internal const val DEBRID_CONNECTIONS = 4
+
 // A picked set as one download: the first volume, carrying the rest.
 internal fun List<DebridFile>.toResolved(site: String, link: (DebridFile) -> String = { it.ref }): ResolvedDownload {
-    val volumes = map { ResolvedDownload(site, it.name, link(it), it.sizeBytes) }
+    val volumes = map { ResolvedDownload(site, it.name, link(it), it.sizeBytes, connections = DEBRID_CONNECTIONS) }
     return volumes.first().copy(moreVolumes = volumes.drop(1))
 }

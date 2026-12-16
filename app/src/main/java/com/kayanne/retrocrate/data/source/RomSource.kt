@@ -71,6 +71,13 @@ data class ResolvedDownload(
     // The rest of a multi-volume set when this file is its first volume (Game.part1.rar → part2, …).
     // The coordinator downloads them all and opens them as one archive.
     val moreVolumes: List<ResolvedDownload> = emptyList(),
+    // How many connections the host lets one person use for this file. Above 1, the file is fetched
+    // in parallel parts (when the host serves byte ranges), which is most of the speed on hosts that
+    // cap each connection. 1 for hosts that allow one download per person.
+    val connections: Int = 1,
+    // Whether a few seconds of test download is harmless here. False where even a short test would
+    // count as a download (a host allowing one at a time); its speed is then judged from past ones.
+    val speedTestable: Boolean = true,
 )
 
 fun Game.toResolveQuery(): ResolveQuery {

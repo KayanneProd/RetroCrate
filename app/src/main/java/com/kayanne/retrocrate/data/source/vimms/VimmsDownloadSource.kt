@@ -61,6 +61,7 @@ object VimmsDownloadSource : RomSource {
                             downloadUrl = url,
                             sizeBytes = null,
                             headers = headers,
+                            speedTestable = false,
                         )
                     },
                 )
@@ -154,6 +155,8 @@ object VimmsDownloadSource : RomSource {
             downloadUrl = form.downloadUrl,
             sizeBytes = null,
             headers = mapOf("Referer" to pageUrl),
+            // One download at a time per person: even a short speed test would count as one.
+            speedTestable = false,
         )
     }
 

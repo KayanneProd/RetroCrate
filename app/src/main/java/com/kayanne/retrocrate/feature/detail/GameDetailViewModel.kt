@@ -37,6 +37,9 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.filterIsInstance
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -95,6 +98,12 @@ class GameDetailViewModel(
 
     init {
         viewModelScope.launch { repository.ensureLoaded() }
+        // Reading a console's Internet Archive collections takes a while the first time each week;
+        // start while the player reads the page, so Install doesn't wait on it.
+        viewModelScope.launch(Dispatchers.IO) {
+            val game = uiState.filterIsInstance<GameDetailUiState.Loaded>().first().game
+            runCatching { InternetArchiveSource.warm(game.platform) }
+        }
     }
 
     // Sources offered for this game: Vimm's only where it actually vaults the platform; Debrid +

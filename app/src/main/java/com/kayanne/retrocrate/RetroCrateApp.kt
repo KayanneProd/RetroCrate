@@ -13,6 +13,7 @@ import com.kayanne.retrocrate.data.persistence.RecentSearchesStore
 import com.kayanne.retrocrate.core.ui.UiSounds
 import com.kayanne.retrocrate.data.persistence.SettingsStore
 import com.kayanne.retrocrate.data.repository.GameCatalogRepository
+import com.kayanne.retrocrate.data.source.ia.InternetArchiveSource
 import com.kayanne.retrocrate.data.source.openvgdb.OpenVgdbSource
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -27,6 +28,7 @@ class RetroCrateApp : Application(), SingletonImageLoader.Factory {
     override fun onCreate() {
         super.onCreate()
         HttpClient.initialize(this)
+        InternetArchiveSource.initialize(this)
         CatalogStore.initialize(this)
         SettingsStore.initialize(this)
         UiSounds.initialize(this)

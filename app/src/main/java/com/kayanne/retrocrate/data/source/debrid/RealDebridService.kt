@@ -122,6 +122,7 @@ object RealDebridService : DebridService {
             filename = unrestricted.filename.ifBlank { fileNameFromUrl(url) },
             downloadUrl = direct,
             sizeBytes = unrestricted.filesize,
+            connections = DEBRID_CONNECTIONS,
         )
     }
 
@@ -132,7 +133,7 @@ object RealDebridService : DebridService {
         val volumes = picked.zip(links).map { (file, link) ->
             val unrestricted = json.decodeFromString<Unrestrict>(post("/unrestrict/link", key, "link" to link))
             val url = unrestricted.download.takeIf { it.isNotBlank() } ?: return null
-            ResolvedDownload(name, unrestricted.filename.ifBlank { file.name }, url, unrestricted.filesize ?: file.sizeBytes)
+            ResolvedDownload(name, unrestricted.filename.ifBlank { file.name }, url, unrestricted.filesize ?: file.sizeBytes, connections = DEBRID_CONNECTIONS)
         }
         return volumes.first().copy(moreVolumes = volumes.drop(1))
     }

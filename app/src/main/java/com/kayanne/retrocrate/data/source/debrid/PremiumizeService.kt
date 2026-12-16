@@ -152,6 +152,7 @@ object PremiumizeService : DebridService {
             filename = file.path.substringAfterLast('/').ifBlank { fileNameFromUrl(url) },
             downloadUrl = file.link,
             sizeBytes = file.size,
+            connections = DEBRID_CONNECTIONS,
         )
     }
 
@@ -163,7 +164,7 @@ object PremiumizeService : DebridService {
             }.getOrNull()
             val link = item?.link?.takeIf { it.isNotBlank() }
             Log.i(TAG, "finished via file_id=$fileId -> link=${link != null}")
-            if (link != null) return ResolvedDownload(name, (item.name ?: query.title), link, item.size)
+            if (link != null) return ResolvedDownload(name, (item.name ?: query.title), link, item.size, connections = DEBRID_CONNECTIONS)
         }
         val folderId = transfer.folder_id?.takeIf { it.isNotBlank() } ?: return null
         // The torrent's files may sit in a subfolder, so descend folders to collect all files.
