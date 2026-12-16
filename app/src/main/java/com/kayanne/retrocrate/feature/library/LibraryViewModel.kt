@@ -35,26 +35,25 @@ class LibraryViewModel : ViewModel() {
         DownloadHistoryStore.history,
     ) { folders, files, wishlistIds, catalog, history ->
         buildState(folders.keys, files, wishlistIds, catalog, history)
-    }
+    }.flowOn(Dispatchers.Default)
 
-    // Saved series: each with how much of it is on the device (by download history).
-    private val savedRows = combine(
+    // Saved series and their members; how many are on the device is worked out against onDevice below.
+    private val savedSeries = combine(
         LibraryStore.savedCollections,
         GameCatalogRepository.collections,
-        DownloadHistoryStore.history,
         GameCatalogRepository.filteredCatalog,
-    ) { savedIds, collections, history, _ ->
+    ) { savedIds, collections, _ ->
         val byId = collections.associateBy { it.id }
-        val owned = history.map { it.gameId }.toSet()
         savedIds.asReversed().mapNotNull { id ->
             val collection = byId[id] ?: return@mapNotNull null
-            val members = GameCatalogRepository.collectionMembers(id)
-            SavedCollection(collection, owned = members.count { it.id in owned }, total = members.size)
+            collection to GameCatalogRepository.collectionMembers(id).map { it.id }
         }
     }.flowOn(Dispatchers.Default)
 
-    val uiState: StateFlow<LibraryUiState> = combine(base, savedRows) { state, saved -> state.copy(collections = saved) }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), LibraryUiState())
+    val uiState: StateFlow<LibraryUiState> = combine(base, savedSeries) { state, series ->
+        val owned = state.onDevice.map { it.game.id }.toSet()
+        state.copy(collections = series.map { (c, members) -> SavedCollection(c, owned = members.count { it in owned }, total = members.size) })
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), LibraryUiState())
 
     init {
         viewModelScope.launch { GameCatalogRepository.ensureLoaded() }
@@ -90,6 +89,7 @@ class LibraryViewModel : ViewModel() {
                     platform = platform,
                     sizeBytes = file.length(),
                     uri = file.uri.toString(),
+                    modifiedAt = file.lastModified(),
                 )
             }
     }
@@ -99,8 +99,9 @@ private const val HISTORY_MANIFEST = "retrocrate_history.json"
 
 /**
  * Pure so it can be tested: joins what RetroCrate downloaded (history) with what's actually in the
- * folders (files). A game counts as on device only while its file is still there; files RetroCrate
- * didn't download (or can't match) are listed separately rather than guessed at.
+ * folders (files). A game counts as on device only while its file is still there. Files RetroCrate
+ * didn't download are matched to the catalog by [FileMatcher] (Title ID or exact title on the same
+ * system); only what still can't be matched is listed as other files.
  */
 internal fun buildState(
     configured: Set<Platform>,
@@ -121,14 +122,23 @@ internal fun buildState(
         OwnedGame(game, entry.completedAt, entry.filename)
     }
     val known = history.map { it.platform to it.filename }.toSet()
-    val otherFiles = files.orEmpty().filter { (it.platform.name to it.name) !in known }
+    val unknown = files.orEmpty().filter { (it.platform.name to it.name) !in known }
+    val matcher = if (unknown.isEmpty()) null else FileMatcher(catalog)
+    val seen = onDevice.map { it.game.id }.toMutableSet()
+    val recognized = mutableListOf<OwnedGame>()
+    val otherFiles = unknown.filter { file ->
+        val game = matcher?.match(file.name, file.platform) ?: return@filter true
+        // An update or DLC file for a game already shown just folds into it.
+        if (seen.add(game.id)) recognized += OwnedGame(game, file.modifiedAt, file.name)
+        false
+    }
     // Newest-added first; drop ids no longer in the catalog.
     val wishlist = wishlistIds.asReversed().mapNotNull { byId[it] }
     return LibraryUiState(
         configuredPlatforms = configured,
         files = files.orEmpty(),
         wishlist = wishlist,
-        onDevice = onDevice,
+        onDevice = onDevice + recognized,
         otherFiles = otherFiles,
         scanned = files != null,
     )
@@ -153,4 +163,5 @@ data class LibraryFile(
     val platform: Platform,
     val sizeBytes: Long,
     val uri: String,
+    val modifiedAt: Long = 0,
 )

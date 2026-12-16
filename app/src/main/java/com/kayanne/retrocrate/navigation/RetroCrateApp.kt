@@ -41,6 +41,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import com.kayanne.retrocrate.core.ui.LocalTopBarFocused
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
@@ -194,6 +197,7 @@ internal fun AppChrome(
     val statusTop = WindowInsets.systemBars.asPaddingValues().calculateTopPadding()
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val contentPadding = PaddingValues(top = statusTop + TopBarHeight, bottom = navBottom + HintBarHeight)
+    var topBarFocused by remember { mutableStateOf(false) }
 
     Box(
         modifier = Modifier
@@ -226,14 +230,16 @@ internal fun AppChrome(
                 true
             },
     ) {
-        content(contentPadding)
+        CompositionLocalProvider(LocalTopBarFocused provides topBarFocused) {
+            content(contentPadding)
+        }
 
         if (topLevel != null) {
             CrateTopBar(
                 current = topLevel,
                 onNavigate = onNavigateTop,
                 onOpenDownloads = onOpenDownloads,
-                modifier = Modifier.align(Alignment.TopStart),
+                modifier = Modifier.align(Alignment.TopStart).onFocusChanged { topBarFocused = it.hasFocus },
             )
             ControllerHints(
                 hints = listOf(Hint("A", "Select"), Hint("Y", "Search"), Hint("L1", "Prev tab"), Hint("R1", "Next tab")),

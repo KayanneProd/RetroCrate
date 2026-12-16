@@ -40,6 +40,13 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.ChevronLeft
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.pointer.pointerInput
@@ -147,33 +154,57 @@ fun HeroSpotlight(
             }
         }
         Spacer(Modifier.height(if (compact) 14.dp else 18.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+        // D-pad paging: Left past Install shows the previous game, Right past the heart the next.
+        var focusedButton by remember { mutableIntStateOf(-1) }
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.onPreviewKeyEvent { e ->
+                if (e.type != KeyEventType.KeyDown || featured.size < 2) return@onPreviewKeyEvent false
+                when {
+                    e.key == Key.DirectionLeft && focusedButton == 0 -> { index = (index - 1 + featured.size) % featured.size; true }
+                    e.key == Key.DirectionRight && focusedButton == 2 -> { index = (index + 1) % featured.size; true }
+                    else -> false
+                }
+            },
+        ) {
             CrateButton(
                 text = "Install",
                 icon = Icons.Rounded.Download,
                 style = CrateButtonStyle.Go,
                 onClick = { onInstall(game) },
+                modifier = Modifier.onFocusChanged { if (it.hasFocus) focusedButton = 0 },
             )
-            CrateButton(text = "Details", icon = Icons.Outlined.Info, onClick = { onDetails(game) })
+            CrateButton(
+                text = "Details",
+                icon = Icons.Outlined.Info,
+                onClick = { onDetails(game) },
+                modifier = Modifier.onFocusChanged { if (it.hasFocus) focusedButton = 1 },
+            )
             val wished = game.id in wishlist
             CrateIconButton(
                 icon = if (wished) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                 label = if (wished) "Remove ${game.title} from wishlist" else "Add ${game.title} to wishlist",
                 tint = if (wished) CrateColors.Wish else CrateColors.Text,
                 onClick = { scope.launch { LibraryStore.toggle(game.id) } },
+                modifier = Modifier.onFocusChanged { if (it.hasFocus) focusedButton = 2 },
             )
         }
         Spacer(Modifier.height(if (compact) 12.dp else 18.dp))
-        PagerBars(count = featured.size, current = index)
+        PagerBars(count = featured.size, current = index, showArrows = hasFocus && featured.size > 1)
     }
 }
 
 @Composable
-private fun PagerBars(count: Int, current: Int) {
+private fun PagerBars(count: Int, current: Int, showArrows: Boolean) {
     Row(
         horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier.semantics { contentDescription = "Featured ${current + 1} of $count" },
     ) {
+        // While the spotlight has focus: a quiet cue that left/right pages through it. Space is
+        // after the bars and always reserved, so nothing shifts when it appears.
+        val arrowAlpha by animateFloatAsState(if (showArrows) 1f else 0f, label = "arrows")
         repeat(count.coerceAtMost(8)) { i ->
             val on = i == current
             val width by animateFloatAsState(if (on) 40f else 16f, label = "bar")
@@ -185,5 +216,8 @@ private fun PagerBars(count: Int, current: Int) {
                     .background(CrateColors.Text.copy(alpha = if (on) 1f else 0.22f)),
             )
         }
+        Spacer(Modifier.width(4.dp))
+        Icon(Icons.Rounded.ChevronLeft, null, tint = CrateColors.TextSecondary.copy(alpha = arrowAlpha), modifier = Modifier.size(16.dp))
+        Icon(Icons.Rounded.ChevronRight, null, tint = CrateColors.TextSecondary.copy(alpha = arrowAlpha), modifier = Modifier.size(16.dp))
     }
 }

@@ -43,6 +43,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import com.kayanne.retrocrate.core.ui.scrollsToTopOnFocus
+import com.kayanne.retrocrate.core.ui.ScrollToTopWithTopBar
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.FocusRequester
@@ -155,7 +158,10 @@ internal fun SearchContent(
             val liveRows = remember(liveResults, shelfWidth) { packShelfRows(liveResults, ShelfHeight, ShelfGap, shelfWidth) }
             val onFocused: (Game) -> Unit = { focusedArt = it.boxArtUrl }
 
+            val listState = rememberLazyListState()
+            ScrollToTopWithTopBar(listState)
             LazyColumn(
+                state = listState,
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(top = contentPadding.calculateTopPadding(), bottom = contentPadding.calculateBottomPadding())
@@ -177,7 +183,7 @@ internal fun SearchContent(
                         onClear = actions.onClear,
                         focusField = focusField,
                         onFieldFocused = onFieldFocused,
-                        modifier = Modifier.padding(horizontal = Edge),
+                        modifier = Modifier.scrollsToTopOnFocus(listState).padding(horizontal = Edge),
                     )
                 }
                 if (state.availablePlatforms.size > 1 || state.availableGenres.isNotEmpty()) {

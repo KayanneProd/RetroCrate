@@ -9,6 +9,9 @@ import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.webkit.WebChromeClient
+import android.os.Message
+import android.net.Uri
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import androidx.compose.foundation.layout.Column
@@ -87,6 +90,16 @@ fun LinkUnlockDialog(
                         WebView(ctx).apply {
                             settings.javaScriptEnabled = true
                             settings.domStorageEnabled = true
+                            // Pop-ups: with multiple windows on and onCreateWindow refusing, window.open()
+                            // ads go nowhere. (With it off, WebView loads them in place of the page.)
+                            settings.setSupportMultipleWindows(true)
+                            settings.javaScriptCanOpenWindowsAutomatically = false
+                            webChromeClient = object : WebChromeClient() {
+                                override fun onCreateWindow(view: WebView?, isDialog: Boolean, isUserGesture: Boolean, resultMsg: Message?): Boolean {
+                                    Log.i("LinkUnlock", "blocked pop-up window")
+                                    return false
+                                }
+                            }
                             // Ad-shortener pages (ouo.io → Adscore/Cloudflare) fingerprint the browser via
                             // the Shape Detection API; on this WebView, binding the barcode-detection
                             // provider aborts the whole browser process (native FATAL) and kills the app.
@@ -107,13 +120,20 @@ fun LinkUnlockDialog(
                                     }
                                 }
 
+                                // The page may only move along the shortener → file-host path. Anything
+                                // else a tap or script tries (ad redirects, app-store intents) is refused,
+                                // so the user stays on the gate until the real link appears.
                                 override fun shouldOverrideUrlLoading(
                                     view: WebView?,
                                     request: WebResourceRequest?,
                                 ): Boolean {
-                                    val url = request?.url?.toString()
-                                    if (url != null && HosterLinks.isHosterUrl(url)) {
+                                    val url = request?.url?.toString() ?: return true
+                                    if (HosterLinks.isHosterUrl(url)) {
                                         maybeCapture(url)
+                                        return true
+                                    }
+                                    if (request.isForMainFrame && !isGateUrl(url)) {
+                                        Log.i("LinkUnlock", "blocked navigation -> $url")
                                         return true
                                     }
                                     return false
@@ -171,3 +191,14 @@ private const val NEUTER_FINGERPRINT_JS =
     "(function(){try{['BarcodeDetector','FaceDetector','TextDetector'].forEach(function(k){" +
         "try{Object.defineProperty(window,k,{value:undefined,configurable:true});}catch(e){try{window[k]=undefined;}catch(e2){}}" +
         "});}catch(e){}})();"
+
+// The ad-shortener's own pages (and the Cloudflare check it sometimes shows). The only main-frame
+// destinations allowed besides the file hosts themselves.
+private val GATE_HOSTS = listOf("ouo.io", "ouo.press", "challenges.cloudflare.com")
+
+private fun isGateUrl(url: String): Boolean {
+    val uri = Uri.parse(url)
+    if (uri.scheme != "https" && uri.scheme != "http") return false
+    val host = uri.host?.lowercase() ?: return false
+    return GATE_HOSTS.any { host == it || host.endsWith(".$it") }
+}

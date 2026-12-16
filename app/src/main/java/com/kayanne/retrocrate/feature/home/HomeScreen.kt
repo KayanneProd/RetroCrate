@@ -26,6 +26,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import com.kayanne.retrocrate.core.ui.scrollsToTopOnFocus
+import com.kayanne.retrocrate.core.ui.ScrollToTopWithTopBar
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -118,7 +121,10 @@ internal fun HomeContent(
         // A short viewport (the Thor's 6" screen) gets the compact spotlight and shelves.
         val compact = maxHeight < CompactBelow
         val railHeight = if (compact) 124.dp else 140.dp
+        val listState = rememberLazyListState()
+        ScrollToTopWithTopBar(listState)
         LazyColumn(
+            state = listState,
             modifier = Modifier.fillMaxSize().fadingEdges(),
             contentPadding = PaddingValues(bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -131,7 +137,7 @@ internal fun HomeContent(
                     onDetails = { onOpenGame(it.id) },
                     onCurrent = onHeroGame,
                     compact = compact,
-                    modifier = Modifier.padding(bottom = if (compact) 12.dp else 20.dp),
+                    modifier = Modifier.scrollsToTopOnFocus(listState).padding(bottom = if (compact) 12.dp else 20.dp),
                 )
             }
             if (uiState.switchSync is SwitchSyncState.Updating) {

@@ -43,6 +43,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import com.kayanne.retrocrate.core.ui.scrollsToTopOnFocus
+import com.kayanne.retrocrate.core.ui.ScrollToTopWithTopBar
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -175,7 +178,10 @@ internal fun LibraryContent(
                 contentPadding.calculateStartPadding(layoutDirection) - contentPadding.calculateEndPadding(layoutDirection)
             val rows = remember(shown, shelfWidth) { packShelfRows(shown, ShelfHeight, ShelfGap, shelfWidth) }
 
+            val listState = rememberLazyListState()
+            ScrollToTopWithTopBar(listState)
             LazyColumn(
+                state = listState,
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(top = contentPadding.calculateTopPadding(), bottom = contentPadding.calculateBottomPadding())
@@ -190,7 +196,7 @@ internal fun LibraryContent(
             ) {
                 item(key = "header") {
                     Row(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = Edge),
+                        modifier = Modifier.scrollsToTopOnFocus(listState).fillMaxWidth().padding(horizontal = Edge),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {

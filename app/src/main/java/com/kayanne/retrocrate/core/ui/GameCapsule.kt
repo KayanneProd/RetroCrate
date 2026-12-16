@@ -29,6 +29,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.foundation.layout.Column
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
@@ -61,8 +63,8 @@ private val CapsuleShape = RoundedCornerShape(10.dp)
  * into a generic 3:4. In a grid ([fillWidth]) every cell is square and the box sits whole inside a
  * blurred wash of itself.
  *
- * Shows a green check when the game is on the device and a heart when it's wishlisted; when focused,
- * the title slides in over a scrim (TalkBack always gets the full name).
+ * Shows a green check when the game is on the device and a heart when it's wishlisted. The title
+ * always sits underneath on one line — brighter when focused (TalkBack reads it from the box).
  */
 @Composable
 fun GameCapsule(
@@ -81,11 +83,7 @@ fun GameCapsule(
     val isOnDevice = onDevice.any { it.gameId == game.id }
     val isWishlisted = game.id in wishlist
 
-    val sizing = if (fillWidth) {
-        Modifier.fillMaxWidth().aspectRatio(1f)
-    } else {
-        Modifier.height(height).width(height * style.boxRatio)
-    }
+    val sizing = if (fillWidth) Modifier.fillMaxWidth().aspectRatio(1f) else Modifier.fillMaxWidth().height(height)
     val description = buildString {
         append(game.title).append(", ").append(game.platform.displayName)
         game.releaseYear?.let { append(", ").append(it) }
@@ -93,8 +91,9 @@ fun GameCapsule(
         if (isWishlisted) append(", wishlisted")
     }
 
+    Column(modifier.then(if (fillWidth) Modifier.fillMaxWidth() else Modifier.width(height * style.boxRatio))) {
     Box(
-        modifier = modifier
+        modifier = Modifier
             .then(sizing)
             .onFocusChanged {
                 focused = it.isFocused
@@ -128,23 +127,15 @@ fun GameCapsule(
                 Icon(Icons.Rounded.Favorite, null, tint = CrateColors.Wish, modifier = Modifier.size(13.dp))
             }
         }
-        if (focused) {
-            Box(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    .background(Brush.verticalGradient(listOf(Color.Transparent, CrateColors.Bg.copy(alpha = 0.92f))))
-                    .padding(start = 10.dp, end = 10.dp, top = 28.dp, bottom = 30.dp),
-            ) {
-                Text(
-                    text = game.title,
-                    style = MaterialTheme.typography.titleSmall,
-                    color = CrateColors.Text,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
+    }
+    Text(
+        text = game.title,
+        style = MaterialTheme.typography.labelMedium,
+        color = if (focused) CrateColors.Text else CrateColors.TextSecondary,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.padding(start = 2.dp, end = 2.dp, top = 7.dp).clearAndSetSemantics { },
+    )
     }
 }
 

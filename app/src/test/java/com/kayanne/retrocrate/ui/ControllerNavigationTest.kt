@@ -5,6 +5,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.isFocused
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import com.kayanne.retrocrate.core.designsystem.RetroCrateTheme
 import com.kayanne.retrocrate.domain.model.Game
@@ -66,7 +67,7 @@ class ControllerNavigationTest {
             RetroCrateTheme {
                 AppChrome(topLevel = TopLevelDestination.HOME, onNavigateTop = onNavigate, onOpenDownloads = {}) { padding ->
                     HomeContent(
-                        uiState = HomeUiState(featured = games.take(3), newArrivals = games, popular = games),
+                        uiState = HomeUiState(featured = games.take(3), newArrivals = games, popular = (1..8).map { game("p$it", "Popular $it") }),
                         contentPadding = padding,
                         onOpenGame = {}, onInstallGame = {}, onOpenBrowse = { _, _ -> }, onOpenCollections = {},
                         onHeroGame = {}, onShelfGame = {},
@@ -132,6 +133,39 @@ class ControllerNavigationTest {
         assertTrue(shortcutUsed)
         assertTrue(searchFocused)
         assertEquals("Search games", focusedLabel())
+    }
+
+    // The spotlight's pitch line appears nowhere else on the page.
+    // (Scrolled right off, it isn't composed at all: counts as far above.)
+    private fun heroTop() = compose.onAllNodesWithText("A pitch.").fetchSemanticsNodes().firstOrNull()?.boundsInRoot?.top ?: Float.NEGATIVE_INFINITY
+
+    @Test
+    fun upAfterScrollingShowsTheTopOfThePageBeforeTheTabs() {
+        render()
+        press(KeyEvent.KEYCODE_DPAD_DOWN) // into the spotlight
+        val topAtRest = heroTop()
+        repeat(3) { press(KeyEvent.KEYCODE_DPAD_DOWN) } // down through the shelves; the page scrolls
+        compose.mainClock.advanceTimeBy(1_000)
+        assertTrue("page should have scrolled", heroTop() < topAtRest)
+        // Back up: the spotlight comes fully back into view before focus reaches the tabs.
+        repeat(3) { press(KeyEvent.KEYCODE_DPAD_UP) }
+        compose.mainClock.advanceTimeBy(1_000)
+        compose.waitForIdle()
+        assertEquals(topAtRest, heroTop(), 0.5f)
+        press(KeyEvent.KEYCODE_DPAD_UP)
+        assertTrue(focusedLabel() in TopLevelDestination.entries.map { it.label })
+    }
+
+    @Test
+    fun dpadPagesTheFeaturedCarousel() {
+        render()
+        press(KeyEvent.KEYCODE_DPAD_DOWN)
+        repeat(2) { press(KeyEvent.KEYCODE_DPAD_LEFT) }
+        assertEquals("Install", focusedLabel())
+        press(KeyEvent.KEYCODE_DPAD_LEFT) // past Install: previous game (wraps to the last)
+        compose.mainClock.advanceTimeBy(1_000)
+        assertTrue(compose.onAllNodesWithText("Game 3").fetchSemanticsNodes().isNotEmpty())
+        assertEquals("Install", focusedLabel())
     }
 
     @Test
