@@ -26,9 +26,9 @@ android {
         applicationId = "com.kayanne.retrocrate"
         minSdk = 24
         targetSdk = 36
-        versionCode = 22
+        versionCode = 23
         // The release workflow appends "-nightly.<run>+<sha>" to nightly builds.
-        versionName = "2.2.0-beta.9" + (System.getenv("RC_VERSION_SUFFIX") ?: "")
+        versionName = "2.2.0-beta.10" + (System.getenv("RC_VERSION_SUFFIX") ?: "")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -55,9 +55,9 @@ android {
             // Personal app, never on the Play Store. Sign release with the debug key so it installs
             // as an in-place update over the debug builds already on the device (same signature).
             signingConfig = signingConfigs.getByName(if (ciKeystore != null) "ci" else "debug")
-            // R8 optimizes the libraries (Compose most of all), which is a large part of how smooth
-            // scrolling and navigation feel. The app's own classes are kept whole (proguard-rules.pro).
-            isMinifyEnabled = true
+            // R8 stays off: beta.9 turned it on and the app crashed at launch on the device, with
+            // no emulator here to find out why. Speed comes from profileinstaller instead (below).
+            isMinifyEnabled = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"

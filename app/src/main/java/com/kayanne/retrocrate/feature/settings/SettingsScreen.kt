@@ -74,6 +74,7 @@ import com.kayanne.retrocrate.core.ui.CrateIconButton
 import com.kayanne.retrocrate.core.ui.crateFocus
 import com.kayanne.retrocrate.data.persistence.ArchiveAccount
 import com.kayanne.retrocrate.data.persistence.CatalogFilters
+import com.kayanne.retrocrate.data.persistence.CrashLog
 import com.kayanne.retrocrate.data.persistence.DebridProvider
 import com.kayanne.retrocrate.data.persistence.DebridSettings
 import com.kayanne.retrocrate.domain.model.Platform
@@ -545,7 +546,38 @@ private fun About(version: String) {
             Fact("Type", "Barlow, under the SIL Open Font License")
         }
     }
+    LastCrash()
     Spacer(Modifier.height(4.dp))
+}
+
+/** The last crash, if there was one: what went wrong, ready to share with whoever fixes it. */
+@Composable
+private fun LastCrash() {
+    val context = LocalContext.current
+    var report by remember { mutableStateOf(CrashLog.read(context)) }
+    val text = report ?: return
+    Card {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("Last crash", style = MaterialTheme.typography.titleSmall, color = CrateColors.Text, modifier = Modifier.weight(1f))
+                CrateButton(text = "Share", onClick = {
+                    val send = android.content.Intent(android.content.Intent.ACTION_SEND)
+                        .setType("text/plain")
+                        .putExtra(android.content.Intent.EXTRA_SUBJECT, "RetroCrate crash")
+                        .putExtra(android.content.Intent.EXTRA_TEXT, text)
+                    runCatching { context.startActivity(android.content.Intent.createChooser(send, "Share crash report")) }
+                })
+                CrateButton(text = "Clear", onClick = { CrashLog.clear(context); report = null })
+            }
+            androidx.compose.foundation.text.selection.SelectionContainer {
+                Text(
+                    text.lines().take(14).joinToString("\n"),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = CrateColors.TextSecondary,
+                )
+            }
+        }
+    }
 }
 
 @Composable

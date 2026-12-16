@@ -80,6 +80,9 @@ object GameCatalogRepository : GameRepository {
     private val _status = MutableStateFlow<LoadStatus>(LoadStatus.Idle)
     private val loadMutex = Mutex()
     private val bgScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    // A few catalogs decode side by side, not all of them: faster than one by one, without holding
+    // every console's catalog half-decoded in memory at the same moment.
+    private val catalogReads = Dispatchers.IO.limitedParallelism(3)
 
     @Volatile private var appContext: Context? = null
     @Volatile private var retroGames: List<Game> = emptyList()
@@ -136,7 +139,9 @@ object GameCatalogRepository : GameRepository {
             val supported = OpenVgdbSource.SUPPORTED_PLATFORMS
             // Every cached catalog is read at once, each on its own thread: a cold start waits for the
             // biggest one, not for all of them in a row.
-            val cached = coroutineScope {
+            // A failure here (a damaged cache, memory) must never take the app down: the catalog
+            // is then built afresh below, as on a first launch.
+            val cached = runCatching { coroutineScope {
                 val switch = async(Dispatchers.IO) { loadSwitchGames() }
                 // Group B (PS2/Dreamcast/Wii U/3DS/Vita) catalogs are cached from libretro; load whatever's
                 // already cached now (local). Missing ones are fetched in the background refresh.
@@ -146,13 +151,16 @@ object GameCatalogRepository : GameRepository {
                 // published, the rails are worked out once rather than again when they arrive.
                 val popularity = async(Dispatchers.IO) { appContext?.let { WikipediaPopularity.loadCached(it) } }
                 val series = async(Dispatchers.IO) { appContext?.let { GameSeries.loadCached(it) } }
-                val retro = supported.map { platform -> platform to async(Dispatchers.IO) { CatalogStore.load(platform) } }
+                val retro = supported.map { platform -> platform to async(catalogReads) { CatalogStore.load(platform) } }
                 switchGames = switch.await()
                 libretroGames = libretro.await()
                 consoles.await()
                 popularity.await()
                 series.await()
                 retro.associate { (platform, games) -> platform to games.await() }
+            } }.getOrElse {
+                Log.w(TAG, "Cached catalog unreadable; rebuilding", it)
+                supported.associateWith { null }
             }
             val allCached = cached.values.all { it != null && it.isNotEmpty() }
             if (allCached) {
@@ -232,7 +240,7 @@ object GameCatalogRepository : GameRepository {
     }
 
     private suspend fun loadLibretroCached(): List<Game> = coroutineScope {
-        LibretroCatalogSource.PLATFORMS.map { async(Dispatchers.IO) { CatalogStore.load(it) } }.awaitAll().filterNotNull().flatten()
+        LibretroCatalogSource.PLATFORMS.map { async(catalogReads) { CatalogStore.load(it) } }.awaitAll().filterNotNull().flatten()
     }
 
     // Fetches the libretro catalog for any Group B platform not yet cached (cache-first — these are

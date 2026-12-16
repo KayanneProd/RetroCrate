@@ -10,7 +10,10 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStoreFile
 import com.kayanne.retrocrate.domain.model.Game
 import com.kayanne.retrocrate.domain.model.Platform
+import android.util.Log
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.ExperimentalSerializationApi
@@ -52,9 +55,16 @@ object CatalogStore {
         )
     }
 
+    // Moves run one at a time: each rewrites the old DataStore file, and doing them all at once
+    // held several copies of a tens-of-MB catalog in memory together.
+    private val migrating = Mutex()
+
+    // Never throws: a catalog that can't be read is simply not cached, and gets fetched again.
     suspend fun load(platform: Platform): List<Game>? = withContext(Dispatchers.IO) {
         if (!::dataStore.isInitialized) return@withContext null
-        readFile(platform) ?: migrate(platform)
+        readFile(platform) ?: runCatching { migrating.withLock { migrate(platform) } }
+            .onFailure { Log.w("CatalogStore", "Couldn't move the old $platform catalog", it) }
+            .getOrNull()
     }
 
     suspend fun save(platform: Platform, games: List<Game>) = withContext(Dispatchers.IO) {
@@ -96,7 +106,10 @@ object CatalogStore {
             ?.takeIf { prefs[versionKey(platform)] == CURRENT_VERSION }
             ?.let { raw -> runCatching { json.decodeFromString<List<Game>>(raw) }.getOrNull() }
         if (games != null) writeFile(platform, games)
-        dataStore.edit { it.remove(catalogKey(platform)); it.remove(versionKey(platform)) }
+        // Only once the file is safely written; otherwise the old copy stays for next time.
+        if (games == null || fileOf(platform).exists()) {
+            dataStore.edit { it.remove(catalogKey(platform)); it.remove(versionKey(platform)) }
+        }
         return games
     }
 

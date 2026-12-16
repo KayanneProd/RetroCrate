@@ -7,6 +7,7 @@ import coil3.SingletonImageLoader
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import com.kayanne.retrocrate.data.network.HttpClient
 import com.kayanne.retrocrate.data.persistence.CatalogStore
+import com.kayanne.retrocrate.data.persistence.CrashLog
 import com.kayanne.retrocrate.data.persistence.HomeSnapshotStore
 import com.kayanne.retrocrate.data.persistence.DownloadHistoryStore
 import com.kayanne.retrocrate.data.persistence.LibraryStore
@@ -28,6 +29,7 @@ class RetroCrateApp : Application(), SingletonImageLoader.Factory {
 
     override fun onCreate() {
         super.onCreate()
+        CrashLog.install(this)
         HttpClient.initialize(this)
         InternetArchiveSource.initialize(this)
         CatalogStore.initialize(this)
