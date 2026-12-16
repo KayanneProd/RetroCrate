@@ -211,7 +211,28 @@ class GameDetailViewModel(
 
     fun onCandidateSelected(candidate: DownloadCandidate, context: Context) {
         val game = loadedGame() ?: return
+        // Behind a human check: show the page first; the download starts once it offers the file.
+        candidate.webPage?.let { step ->
+            _picker.value = DownloadPicker.WebPage(candidate, step.pageUrl)
+            return
+        }
         DownloadCoordinator.startDownload(game, candidate, context)
+        _picker.value = DownloadPicker.Hidden
+    }
+
+    // The source page cleared its check and offered the file: download it with the page's session.
+    fun onWebPageDownload(downloadUrl: String, headers: Map<String, String>, context: Context) {
+        val game = loadedGame() ?: return
+        val page = _picker.value as? DownloadPicker.WebPage ?: return
+        val step = page.candidate.webPage ?: return
+        val resolved = step.finish(downloadUrl, headers)
+        val direct = DownloadCandidate(
+            sourceName = page.candidate.sourceName,
+            label = page.candidate.label,
+            region = page.candidate.region,
+            resolve = { resolved },
+        )
+        DownloadCoordinator.startDownload(game, direct, context)
         _picker.value = DownloadPicker.Hidden
     }
 
@@ -286,6 +307,8 @@ sealed interface DownloadPicker {
     // A DDL pick whose file is behind an ad-shortener: the UI shows a WebView on this URL for one
     // human tap, then captures the file-host link it redirects to.
     data class Unlock(val shortenerUrl: String) : DownloadPicker
+    // A source page behind a human check (Vimm's): shown full screen until it offers the file.
+    data class WebPage(val candidate: DownloadCandidate, val pageUrl: String) : DownloadPicker
 }
 
 sealed interface GameDetailUiState {

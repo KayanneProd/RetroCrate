@@ -217,7 +217,7 @@ fun LinkUnlockDialog(
 // Runs before any page script. Removes the Shape Detection APIs the ad-shortener's fingerprinting
 // probes — binding the barcode-detection provider crashes this WebView's browser process natively,
 // which was taking the whole app down. Feature-detection just sees them as unsupported.
-private const val NEUTER_FINGERPRINT_JS =
+internal const val NEUTER_FINGERPRINT_JS =
     "(function(){try{['BarcodeDetector','FaceDetector','TextDetector'].forEach(function(k){" +
         "try{Object.defineProperty(window,k,{value:undefined,configurable:true});}catch(e){try{window[k]=undefined;}catch(e2){}}" +
         "});}catch(e){}})();"

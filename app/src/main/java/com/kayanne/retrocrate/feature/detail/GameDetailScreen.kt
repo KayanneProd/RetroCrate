@@ -249,6 +249,15 @@ fun GameDetailScreen(
         )
     }
 
+    (picker as? DownloadPicker.WebPage)?.let { page ->
+        SourcePageDialog(
+            pageUrl = page.pageUrl,
+            sourceName = page.candidate.sourceName,
+            onDownload = { url, headers -> viewModel.onWebPageDownload(url, headers, context) },
+            onDismiss = viewModel::onBackToSources,
+        )
+    }
+
     val loaded = uiState as? GameDetailUiState.Loaded
     val viewerIndex = screenshotViewerIndex
     if (viewerIndex != null && loaded != null && loaded.screenshots.isNotEmpty()) {

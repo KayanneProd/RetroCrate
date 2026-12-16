@@ -91,7 +91,7 @@ fun DownloadSourceSheet(
     gameTitle: String? = null,
 ) {
     // Hidden shows nothing; Unlock is its own full-screen WebView dialog.
-    if (state is DownloadPicker.Hidden || state is DownloadPicker.Unlock) return
+    if (state is DownloadPicker.Hidden || state is DownloadPicker.Unlock || state is DownloadPicker.WebPage) return
     val stepBack: () -> Unit = when (state) {
         is DownloadPicker.Candidates, is DownloadPicker.Empty, is DownloadPicker.NxbrewGames -> onBack
         is DownloadPicker.NxbrewFiles -> onBackFromFiles
@@ -209,7 +209,7 @@ internal fun SourcePanel(
         }
         Column(Modifier.weight(1f)) {
             when (state) {
-                is DownloadPicker.Hidden, is DownloadPicker.Unlock -> Unit
+                is DownloadPicker.Hidden, is DownloadPicker.Unlock, is DownloadPicker.WebPage -> Unit
                 is DownloadPicker.Sources -> SourcesStep(state.sources, state.hint, onAuto, onSourceSelected, first)
                 is DownloadPicker.Loading -> LoadingStep(state.source, first, onStepBack)
                 is DownloadPicker.Candidates -> CandidatesStep(state.source, state.items, onCandidateSelected, onStepBack, first)
