@@ -1,4 +1,4 @@
-package com.kayanne.retrocrate.feature.library
+package com.kayanne.retrocrate.data.library
 
 import com.kayanne.retrocrate.domain.model.Game
 import com.kayanne.retrocrate.domain.model.Platform

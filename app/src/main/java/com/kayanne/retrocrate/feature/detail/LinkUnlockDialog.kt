@@ -9,6 +9,9 @@ import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.webkit.WebResourceResponse
+import java.io.ByteArrayInputStream
+import java.util.concurrent.atomic.AtomicBoolean
 import android.webkit.WebChromeClient
 import android.os.Message
 import android.net.Uri
@@ -26,8 +29,12 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -51,6 +58,11 @@ fun LinkUnlockDialog(
 ) {
     val currentOnCaptured by rememberUpdatedState(onCaptured)
     val currentOnDismiss by rememberUpdatedState(onDismiss)
+    // Ad blocking is on unless the user turns it off for this page (some gates refuse to work
+    // without their ads). Read from WebView's network thread, hence the atomic.
+    val blockAds = remember { AtomicBoolean(true) }
+    var adsAllowed by remember { mutableStateOf(false) }
+    var webView by remember { mutableStateOf<WebView?>(null) }
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false),
@@ -71,10 +83,17 @@ fun LinkUnlockDialog(
                             color = MaterialTheme.colorScheme.onSurface,
                         )
                         Text(
-                            text = "We'll grab the download link and unlock it automatically.",
+                            text = if (adsAllowed) "Ads are allowed on this page." else "Ads are blocked. We'll grab the download link and unlock it automatically.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
+                    }
+                    if (!adsAllowed) {
+                        TextButton(onClick = {
+                            blockAds.set(false)
+                            adsAllowed = true
+                            webView?.reload()
+                        }) { Text("Page stuck? Allow ads") }
                     }
                     IconButton(onClick = onDismiss) {
                         Icon(
@@ -109,8 +128,19 @@ fun LinkUnlockDialog(
                                     WebViewCompat.addDocumentStartJavaScript(this, NEUTER_FINGERPRINT_JS, setOf("*"))
                                 }
                             }
+                            webView = this
                             webViewClient = object : WebViewClient() {
                                 private var captured = false
+
+                                // The ad blocker: the gate page may load only from the shortener, its
+                                // human check, and the file hosts. Ad networks (including adult ones)
+                                // get an empty response, so their ads never appear.
+                                override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {
+                                    val url = request?.url ?: return null
+                                    if (!blockAds.get() || isAllowedResource(url)) return null
+                                    Log.d("LinkUnlock", "blocked ${url.host}")
+                                    return WebResourceResponse("text/plain", "utf-8", ByteArrayInputStream(ByteArray(0)))
+                                }
 
                                 private fun maybeCapture(url: String?) {
                                     if (captured || url == null) return
@@ -201,4 +231,21 @@ private fun isGateUrl(url: String): Boolean {
     if (uri.scheme != "https" && uri.scheme != "http") return false
     val host = uri.host?.lowercase() ?: return false
     return GATE_HOSTS.any { host == it || host.endsWith(".$it") }
+}
+
+// What the gate page may load while ads are blocked: the shortener itself, the human checks it uses
+// (Cloudflare, Google reCAPTCHA) and the libraries they need, and the file hosts. An allowlist, not
+// a blocklist, so new ad networks are blocked too.
+private val RESOURCE_HOSTS = GATE_HOSTS + listOf(
+    "cloudflare.com", "cloudflareinsights.com",
+    "recaptcha.net", "gstatic.com", "googleapis.com",
+    "jsdelivr.net", "jquery.com",
+)
+
+private fun isAllowedResource(uri: Uri): Boolean {
+    val host = uri.host?.lowercase() ?: return true
+    if (HosterLinks.isHosterUrl(uri.toString())) return true
+    // google.com only for reCAPTCHA itself, not its ad services.
+    if ((host == "www.google.com" || host == "google.com") && uri.path.orEmpty().startsWith("/recaptcha")) return true
+    return RESOURCE_HOSTS.any { host == it || host.endsWith(".$it") }
 }

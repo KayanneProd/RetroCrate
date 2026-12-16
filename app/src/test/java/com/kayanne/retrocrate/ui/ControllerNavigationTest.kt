@@ -12,6 +12,8 @@ import com.kayanne.retrocrate.domain.model.Game
 import com.kayanne.retrocrate.domain.model.Platform
 import com.kayanne.retrocrate.feature.home.HomeContent
 import com.kayanne.retrocrate.feature.home.HomeUiState
+import com.kayanne.retrocrate.feature.detail.DownloadPicker
+import com.kayanne.retrocrate.feature.detail.SourceSheetContent
 import com.kayanne.retrocrate.feature.search.SearchActions
 import com.kayanne.retrocrate.feature.search.SearchContent
 import com.kayanne.retrocrate.feature.search.SearchUiState
@@ -166,6 +168,31 @@ class ControllerNavigationTest {
         compose.mainClock.advanceTimeBy(1_000)
         assertTrue(compose.onAllNodesWithText("Game 3").fetchSemanticsNodes().isNotEmpty())
         assertEquals("Install", focusedLabel())
+    }
+
+    @Test
+    fun dpadMovesThroughTheSourcePicker() {
+        compose.setContent {
+            RetroCrateTheme {
+                SourceSheetContent(
+                    state = DownloadPicker.Sources(listOf("Vimm's Lair", "Internet Archive")),
+                    gameTitle = "Super Metroid",
+                    onAuto = {}, onSourceSelected = {}, onCandidateSelected = {}, onNxbrewGameSelected = {},
+                    onNxbrewFileSelected = {}, onStepBack = {}, onDismiss = {},
+                )
+            }
+        }
+        compose.waitForIdle()
+        compose.runOnUiThread {
+            compose.activity.findViewById<android.view.ViewGroup>(android.R.id.content).getChildAt(0).requestFocusFromTouch()
+        }
+        compose.waitForIdle()
+        val trail = mutableListOf(focusedLabel())
+        repeat(3) { press(KeyEvent.KEYCODE_DPAD_DOWN); trail += focusedLabel() }
+        assertTrue("trail $trail", trail[0].startsWith("Best match"))
+        assertTrue("trail $trail", trail.any { "Vimm" in it } && trail.any { "Internet Archive" in it })
+        press(KeyEvent.KEYCODE_DPAD_UP)
+        assertTrue(focusedLabel(), "Vimm" in focusedLabel())
     }
 
     @Test

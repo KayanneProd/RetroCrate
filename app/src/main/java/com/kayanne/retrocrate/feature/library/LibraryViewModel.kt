@@ -1,11 +1,12 @@
 package com.kayanne.retrocrate.feature.library
 
 import android.content.Context
-import android.net.Uri
-import androidx.documentfile.provider.DocumentFile
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.kayanne.retrocrate.data.persistence.DownloadHistoryStore
+import com.kayanne.retrocrate.data.library.FileMatcher
+import com.kayanne.retrocrate.data.library.LibraryFile
+import com.kayanne.retrocrate.data.library.LocalLibrary
 import com.kayanne.retrocrate.data.persistence.LibraryStore
 import com.kayanne.retrocrate.data.persistence.SettingsStore
 import com.kayanne.retrocrate.data.repository.GameCatalogRepository
@@ -13,23 +14,18 @@ import com.kayanne.retrocrate.domain.model.Game
 import com.kayanne.retrocrate.domain.model.GameCollection
 import com.kayanne.retrocrate.domain.model.Platform
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 class LibraryViewModel : ViewModel() {
 
-    // null until the first folder scan finishes — until then we can't tell a deleted file from an unscanned one.
-    private val _files = MutableStateFlow<List<LibraryFile>?>(null)
-
     private val base = combine(
         SettingsStore.platformFolders,
-        _files,
+        LocalLibrary.files,
         LibraryStore.wishlist,
         GameCatalogRepository.catalog,
         DownloadHistoryStore.history,
@@ -60,42 +56,9 @@ class LibraryViewModel : ViewModel() {
     }
 
     fun refresh(context: Context) {
-        viewModelScope.launch {
-            val folders = SettingsStore.platformFolders.value
-            if (folders.isEmpty()) {
-                _files.value = emptyList()
-                return@launch
-            }
-            _files.value = withContext(Dispatchers.IO) {
-                folders.flatMap { (platform, uriString) ->
-                    listFilesInTree(context, platform, Uri.parse(uriString))
-                }.sortedBy { it.name.lowercase() }
-            }
-        }
-    }
-
-    private fun listFilesInTree(
-        context: Context,
-        platform: Platform,
-        uri: Uri,
-    ): List<LibraryFile> {
-        val tree = DocumentFile.fromTreeUri(context, uri) ?: return emptyList()
-        return tree.listFiles()
-            .filter { it.isFile && it.name != HISTORY_MANIFEST }
-            .mapNotNull { file ->
-                val name = file.name ?: return@mapNotNull null
-                LibraryFile(
-                    name = name,
-                    platform = platform,
-                    sizeBytes = file.length(),
-                    uri = file.uri.toString(),
-                    modifiedAt = file.lastModified(),
-                )
-            }
+        viewModelScope.launch { LocalLibrary.scan(context.applicationContext) }
     }
 }
-
-private const val HISTORY_MANIFEST = "retrocrate_history.json"
 
 /**
  * Pure so it can be tested: joins what RetroCrate downloaded (history) with what's actually in the
@@ -157,11 +120,3 @@ data class LibraryUiState(
 data class SavedCollection(val collection: GameCollection, val owned: Int, val total: Int)
 
 data class OwnedGame(val game: Game, val addedAt: Long, val filename: String)
-
-data class LibraryFile(
-    val name: String,
-    val platform: Platform,
-    val sizeBytes: Long,
-    val uri: String,
-    val modifiedAt: Long = 0,
-)

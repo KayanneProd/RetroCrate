@@ -54,7 +54,7 @@ import com.kayanne.retrocrate.feature.downloads.DownloadRow
 import com.kayanne.retrocrate.feature.downloads.FinishedRow
 import com.kayanne.retrocrate.data.download.DownloadCoordinator
 import com.kayanne.retrocrate.data.persistence.DownloadHistoryStore
-import com.kayanne.retrocrate.feature.library.LibraryFile
+import com.kayanne.retrocrate.data.library.LibraryFile
 import com.kayanne.retrocrate.feature.library.LibrarySort
 import com.kayanne.retrocrate.feature.library.LibraryTab
 import com.kayanne.retrocrate.feature.library.LibraryUiState

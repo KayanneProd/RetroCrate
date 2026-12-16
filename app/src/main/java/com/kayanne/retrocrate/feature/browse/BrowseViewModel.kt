@@ -4,7 +4,7 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.navigation.toRoute
-import com.kayanne.retrocrate.data.persistence.DownloadHistoryStore
+import com.kayanne.retrocrate.data.library.LocalLibrary
 import com.kayanne.retrocrate.data.persistence.LibraryStore
 import com.kayanne.retrocrate.data.repository.GameCatalogRepository
 import com.kayanne.retrocrate.domain.model.Game
@@ -73,10 +73,9 @@ class BrowseViewModel(
     val uiState: StateFlow<BrowseUiState> = combine(
         listing,
         LibraryStore.savedCollections,
-        DownloadHistoryStore.history,
-    ) { base, saved, history ->
+        LocalLibrary.onDeviceIds, // downloaded here or already in your folders
+    ) { base, saved, owned ->
         if (route.kind != "collection") return@combine base
-        val owned = history.map { it.gameId }.toSet()
         base.copy(
             collectionId = route.value,
             isSaved = route.value in saved,

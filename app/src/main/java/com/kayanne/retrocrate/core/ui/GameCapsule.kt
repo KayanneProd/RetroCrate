@@ -51,7 +51,7 @@ import coil3.request.crossfade
 import com.kayanne.retrocrate.core.designsystem.BarlowDisplay
 import com.kayanne.retrocrate.core.designsystem.CrateColors
 import com.kayanne.retrocrate.core.designsystem.style
-import com.kayanne.retrocrate.data.persistence.DownloadHistoryStore
+import com.kayanne.retrocrate.data.library.LocalLibrary
 import com.kayanne.retrocrate.data.persistence.LibraryStore
 import com.kayanne.retrocrate.domain.model.Game
 
@@ -78,9 +78,10 @@ fun GameCapsule(
     val style = game.platform.style
     val interaction = remember { MutableInteractionSource() }
     var focused by remember { mutableStateOf(false) }
-    val onDevice by DownloadHistoryStore.history.collectAsStateWithLifecycle()
+    // Downloaded by RetroCrate or already in your folders — either way it's on the device.
+    val onDevice by LocalLibrary.onDeviceIds.collectAsStateWithLifecycle()
     val wishlist by LibraryStore.wishlist.collectAsStateWithLifecycle()
-    val isOnDevice = onDevice.any { it.gameId == game.id }
+    val isOnDevice = game.id in onDevice
     val isWishlisted = game.id in wishlist
 
     val sizing = if (fillWidth) Modifier.fillMaxWidth().aspectRatio(1f) else Modifier.fillMaxWidth().height(height)

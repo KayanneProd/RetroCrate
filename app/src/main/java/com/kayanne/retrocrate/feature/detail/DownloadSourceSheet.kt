@@ -40,6 +40,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -99,43 +101,71 @@ fun DownloadSourceSheet(
         onDismissRequest = stepBack,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
     ) {
-        val reduce = reduceMotion()
-        val shown = remember { MutableTransitionState(false).apply { targetState = true } }
-        Box(
-            Modifier
-                .fillMaxSize()
-                .background(Color.Black.copy(alpha = 0.55f))
-                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onDismiss)
-                // The dialog is its own window, so the app-level sound hook can't hear it: echo it here.
-                .onPreviewKeyEvent { e ->
-                    if (e.type == KeyEventType.KeyDown) {
-                        when (e.key.nativeKeyCode) {
-                            AndroidKeyEvent.KEYCODE_DPAD_UP, AndroidKeyEvent.KEYCODE_DPAD_DOWN,
-                            AndroidKeyEvent.KEYCODE_DPAD_LEFT, AndroidKeyEvent.KEYCODE_DPAD_RIGHT -> UiSounds.onNavigate()
-                            AndroidKeyEvent.KEYCODE_BUTTON_A, AndroidKeyEvent.KEYCODE_DPAD_CENTER, AndroidKeyEvent.KEYCODE_ENTER ->
-                                UiSounds.play(UiSounds.Sound.Select)
-                            AndroidKeyEvent.KEYCODE_BUTTON_B, AndroidKeyEvent.KEYCODE_BACK -> UiSounds.play(UiSounds.Sound.Back)
-                        }
+        SourceSheetContent(
+            state = state,
+            gameTitle = gameTitle,
+            onAuto = onAuto,
+            onSourceSelected = onSourceSelected,
+            onCandidateSelected = onCandidateSelected,
+            onNxbrewGameSelected = onNxbrewGameSelected,
+            onNxbrewFileSelected = onNxbrewFileSelected,
+            onStepBack = stepBack,
+            onDismiss = onDismiss,
+        )
+    }
+}
+
+/** Everything inside the dialog window: the dimmed scrim and the panel. Internal for tests. */
+@Composable
+internal fun SourceSheetContent(
+    state: DownloadPicker,
+    gameTitle: String?,
+    onAuto: () -> Unit,
+    onSourceSelected: (String) -> Unit,
+    onCandidateSelected: (DownloadCandidate) -> Unit,
+    onNxbrewGameSelected: (NxbrewGame) -> Unit,
+    onNxbrewFileSelected: (NxbrewFile) -> Unit,
+    onStepBack: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val reduce = reduceMotion()
+    val shown = remember { MutableTransitionState(false).apply { targetState = true } }
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.55f))
+            // Tap outside to close. A tap handler, not clickable: a clickable scrim takes D-pad
+            // focus, and from a full-screen box no direction leads anywhere.
+            .pointerInput(Unit) { detectTapGestures { onDismiss() } }
+            // The dialog is its own window, so the app-level sound hook can't hear it: echo it here.
+            .onPreviewKeyEvent { e ->
+                if (e.type == KeyEventType.KeyDown) {
+                    when (e.key.nativeKeyCode) {
+                        AndroidKeyEvent.KEYCODE_DPAD_UP, AndroidKeyEvent.KEYCODE_DPAD_DOWN,
+                        AndroidKeyEvent.KEYCODE_DPAD_LEFT, AndroidKeyEvent.KEYCODE_DPAD_RIGHT -> UiSounds.onNavigate()
+                        AndroidKeyEvent.KEYCODE_BUTTON_A, AndroidKeyEvent.KEYCODE_DPAD_CENTER, AndroidKeyEvent.KEYCODE_ENTER ->
+                            UiSounds.play(UiSounds.Sound.Select)
+                        AndroidKeyEvent.KEYCODE_BUTTON_B, AndroidKeyEvent.KEYCODE_BACK -> UiSounds.play(UiSounds.Sound.Back)
                     }
-                    false
-                },
+                }
+                false
+            },
+    ) {
+        AnimatedVisibility(
+            visibleState = shown,
+            enter = if (reduce) fadeIn() else slideInHorizontally { it / 3 } + fadeIn(),
+            modifier = Modifier.align(Alignment.CenterEnd),
         ) {
-            AnimatedVisibility(
-                visibleState = shown,
-                enter = if (reduce) fadeIn() else slideInHorizontally { it / 3 } + fadeIn(),
-                modifier = Modifier.align(Alignment.CenterEnd),
-            ) {
-                SourcePanel(
-                    state = state,
-                    gameTitle = gameTitle,
-                    onAuto = onAuto,
-                    onSourceSelected = onSourceSelected,
-                    onCandidateSelected = onCandidateSelected,
-                    onNxbrewGameSelected = onNxbrewGameSelected,
-                    onNxbrewFileSelected = onNxbrewFileSelected,
-                    onStepBack = stepBack,
-                )
-            }
+            SourcePanel(
+                state = state,
+                gameTitle = gameTitle,
+                onAuto = onAuto,
+                onSourceSelected = onSourceSelected,
+                onCandidateSelected = onCandidateSelected,
+                onNxbrewGameSelected = onNxbrewGameSelected,
+                onNxbrewFileSelected = onNxbrewFileSelected,
+                onStepBack = onStepBack,
+            )
         }
     }
 }
@@ -163,7 +193,7 @@ internal fun SourcePanel(
             .width(480.dp)
             .fillMaxHeight()
             .background(CrateColors.Surface)
-            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {} // eat scrim taps
+            .pointerInput(Unit) { detectTapGestures { } } // eat taps so they don't reach the scrim (not focusable)
             .windowInsetsPadding(WindowInsets.safeDrawing)
             .padding(start = 28.dp, end = 28.dp, top = 24.dp)
             .semantics { paneTitle = "Choose a download source" },

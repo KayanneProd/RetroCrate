@@ -36,18 +36,20 @@ def write(name, sig, gain):
 
 C5, E5, G5, C6, D6, E6, G6, A6, C7 = 523.25, 659.25, 783.99, 1046.5, 1174.7, 1318.5, 1568.0, 1760.0, 2093.0
 
-# Focus moved: a tiny bright tick. Played a lot, so it's quiet and very short.
-write("move", tone(G6, 0.045, decay=95, partials=((1, 1.0), (2, 0.12))), 0.32)
+# Levels are near full scale: handheld speakers are small, and the app plays these at full volume
+# (UiSounds) so the media volume rocker is the one control.
+# Focus moved: a tiny bright tick. Played a lot, so it's the quietest and very short.
+write("move", tone(G6, 0.045, decay=95, partials=((1, 1.0), (2, 0.12))), 0.70)
 # Select / open: quick rising pair.
-write("select", seq((0, tone(C6, 0.07, decay=45)), (0.045, tone(G6, 0.11, decay=30))), 0.45)
+write("select", seq((0, tone(C6, 0.07, decay=45)), (0.045, tone(G6, 0.11, decay=30))), 0.95)
 # Back: the same pair, falling.
-write("back", seq((0, tone(G5, 0.07, decay=45)), (0.045, tone(C5, 0.11, decay=32))), 0.42)
+write("back", seq((0, tone(G5, 0.07, decay=45)), (0.045, tone(C5, 0.11, decay=32))), 0.90)
 # Tab switch: a soft upward pop.
-write("tab", tone(E5, 0.07, decay=40, sweep_to=E6, partials=((1, 1.0), (2, 0.1))), 0.4)
+write("tab", tone(E5, 0.07, decay=40, sweep_to=E6, partials=((1, 1.0), (2, 0.1))), 0.85)
 # Install: a bright rising arpeggio that rings out — the payoff sound.
-write("install", seq(*[(i * 0.055, tone(f, 0.32, decay=11)) for i, f in enumerate((C6, E6, G6, C7))]), 0.5)
+write("install", seq(*[(i * 0.055, tone(f, 0.32, decay=11)) for i, f in enumerate((C6, E6, G6, C7))]), 0.95)
 # Download finished: two-note chime.
-write("complete", seq((0, tone(G6, 0.4, decay=9)), (0.09, tone(C7, 0.5, decay=8))), 0.45)
+write("complete", seq((0, tone(G6, 0.4, decay=9)), (0.09, tone(C7, 0.5, decay=8))), 0.92)
 # Error / nothing there: low, dull, unmistakable but not harsh.
-write("error", seq((0, tone(330, 0.09, decay=30, partials=((1, 1), (3, 0.3)))), (0.08, tone(311, 0.14, decay=25, partials=((1, 1), (3, 0.3))))), 0.4)
+write("error", seq((0, tone(330, 0.09, decay=30, partials=((1, 1), (3, 0.3)))), (0.08, tone(311, 0.14, decay=25, partials=((1, 1), (3, 0.3))))), 0.85)
 print("ok")

@@ -13,6 +13,7 @@ import com.kayanne.retrocrate.data.source.openvgdb.OpenVgdbSource
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import com.kayanne.retrocrate.data.library.LocalLibrary
 import kotlinx.coroutines.launch
 
 class RetroCrateApp : Application() {
@@ -37,6 +38,8 @@ class RetroCrateApp : Application() {
             LibraryStore.load()
             // After SettingsStore so configured folders' history manifests can be merged in.
             DownloadHistoryStore.load(this@RetroCrateApp)
+            // What's already in the folders, so game boxes everywhere can show the on-device check.
+            LocalLibrary.scan(this@RetroCrateApp)
             OpenVgdbSource.initialize(this@RetroCrateApp)
         }
     }

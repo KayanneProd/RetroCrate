@@ -21,14 +21,16 @@ import kotlin.random.Random
  * actually uses — and aren't silenced by Do Not Disturb the way system sounds are.
  */
 object UiSounds {
-    enum class Sound(val res: Int, val volume: Float) {
-        Move(R.raw.ui_move, 0.55f),
-        Select(R.raw.ui_select, 0.7f),
-        Back(R.raw.ui_back, 0.65f),
-        Tab(R.raw.ui_tab, 0.65f),
-        Install(R.raw.ui_install, 0.8f),
-        Complete(R.raw.ui_complete, 0.8f),
-        Error(R.raw.ui_error, 0.7f),
+    // Played at full strength: the balance between sounds is baked into the files (make_sounds.py),
+    // and the media volume is the one control. Handheld speakers are small — quieter was inaudible.
+    enum class Sound(val res: Int, val volume: Float = 1f) {
+        Move(R.raw.ui_move),
+        Select(R.raw.ui_select),
+        Back(R.raw.ui_back),
+        Tab(R.raw.ui_tab),
+        Install(R.raw.ui_install),
+        Complete(R.raw.ui_complete),
+        Error(R.raw.ui_error),
     }
 
     private const val MOVE_MIN_GAP_MS = 45L // holding the stick shouldn't machine-gun

@@ -1,5 +1,6 @@
 package com.kayanne.retrocrate.feature.library
 
+import com.kayanne.retrocrate.data.library.LibraryFile
 import com.kayanne.retrocrate.data.persistence.DownloadHistoryStore
 import com.kayanne.retrocrate.domain.model.Game
 import com.kayanne.retrocrate.domain.model.Platform

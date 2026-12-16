@@ -1,5 +1,6 @@
 package com.kayanne.retrocrate.feature.library
 
+import com.kayanne.retrocrate.data.library.LibraryFile
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.background

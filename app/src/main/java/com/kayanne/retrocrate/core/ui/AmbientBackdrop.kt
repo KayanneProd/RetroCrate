@@ -32,9 +32,10 @@ import com.kayanne.retrocrate.core.designsystem.CrateColors
 import com.kayanne.retrocrate.core.designsystem.reduceMotion
 
 /**
- * The screen's mood, taken from the focused game (DESIGN.md §1 Delight): its art fills the right
- * side — pixel-crisp when [sharp], a soft blur otherwise — fading into the background on the left,
- * with a wash of the art's own most vivid color. [onAmbient] reports that color so focus glows can
+ * The screen's mood, taken from the focused game (DESIGN.md §1 Delight). [sharp] (a hero
+ * screenshot): pixel-crisp on the right, fading out on the left where the hero text sits.
+ * Otherwise a soft blur of the art across the whole screen under an even dim. Either way, with a
+ * wash of the art's own most vivid color. [onAmbient] reports that color so focus glows can
  * match it.
  */
 @Composable
@@ -70,28 +71,33 @@ fun AmbientBackdrop(
                     },
                     modifier = Modifier
                         .fillMaxHeight()
-                        .fillMaxWidth(0.72f)
+                        .fillMaxWidth(if (sharp) 0.72f else 1f)
                         .then(if (sharp) Modifier else Modifier.blur(28.dp)),
                     alpha = if (sharp) 0.9f else 0.55f,
                 )
             }
         }
-        Scrims(animatedAmbient)
+        Scrims(animatedAmbient, sharp)
     }
 }
 
 @Composable
-private fun BoxScope.Scrims(ambient: Color) {
-    // Left-to-right fade keeps text on the left above 4.5:1 regardless of the art.
+private fun BoxScope.Scrims(ambient: Color, sharp: Boolean) {
     Box(
         Modifier.matchParentSize().background(
-            Brush.horizontalGradient(
-                0.0f to CrateColors.Bg,
-                0.2f to CrateColors.Bg,
-                0.45f to CrateColors.Bg.copy(alpha = 0.82f),
-                0.72f to CrateColors.Bg.copy(alpha = 0.25f),
-                1.0f to CrateColors.Bg.copy(alpha = 0.45f),
-            ),
+            if (sharp) {
+                // Left-to-right fade keeps the hero text on the left above 4.5:1 regardless of the art.
+                Brush.horizontalGradient(
+                    0.0f to CrateColors.Bg,
+                    0.2f to CrateColors.Bg,
+                    0.45f to CrateColors.Bg.copy(alpha = 0.82f),
+                    0.72f to CrateColors.Bg.copy(alpha = 0.25f),
+                    1.0f to CrateColors.Bg.copy(alpha = 0.45f),
+                )
+            } else {
+                // Blurred art at 55% is already dark; an even dim keeps text legible everywhere.
+                Brush.horizontalGradient(0f to CrateColors.Bg.copy(alpha = 0.5f), 1f to CrateColors.Bg.copy(alpha = 0.3f))
+            },
         ),
     )
     Box(

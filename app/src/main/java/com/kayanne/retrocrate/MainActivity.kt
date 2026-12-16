@@ -14,6 +14,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import com.kayanne.retrocrate.core.designsystem.RetroCrateTheme
 import com.kayanne.retrocrate.navigation.RetroCrateApp
+import com.kayanne.retrocrate.data.library.LocalLibrary
 
 class MainActivity : ComponentActivity() {
 
@@ -30,6 +31,12 @@ class MainActivity : ComponentActivity() {
             }
         }
         hideSystemBars()
+    }
+
+    // Pick up files added outside the app (copied over USB, another downloader) when we come back.
+    override fun onResume() {
+        super.onResume()
+        LocalLibrary.rescan(this)
     }
 
     // Dialogs and the keyboard can bring the bars back; hide them again whenever we regain focus.
