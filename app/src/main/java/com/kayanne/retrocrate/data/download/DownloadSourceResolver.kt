@@ -59,6 +59,24 @@ object DownloadSourceResolver {
             .build()
     }
 
+    /** The sources Auto checks, in fallback order. */
+    val autoSources: List<RomSource> get() = sources.map { it.first }
+
+    /** [source]'s download for [game], or null when it doesn't have it (or didn't answer in time). */
+    suspend fun find(source: RomSource, game: Game): ResolvedDownload? {
+        val timeoutMs = sources.firstOrNull { it.first == source }?.second ?: DEBRID_RESOLVE_TIMEOUT_MS
+        return runCatching { withTimeoutOrNull(timeoutMs) { source.resolve(game.toResolveQuery()) } }
+            .onFailure { Log.w(TAG, "${source.siteName} failed for \"${game.title}\"", it) }
+            .getOrNull()
+    }
+
+    /**
+     * A few seconds of [download], in bytes per second; [UNAVAILABLE] when the host refuses the file,
+     * null when there's no telling. Not for hosts where a test would cost the real download
+     * ([ResolvedDownload.speedTestable]).
+     */
+    suspend fun speedTest(download: ResolvedDownload): Double? = testSpeed(download)
+
     suspend fun resolve(game: Game, context: Context): ResolvedDownload? {
         val query = game.toResolveQuery()
         val lookups = sources.map { (source, timeoutMs) ->

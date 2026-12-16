@@ -249,6 +249,8 @@ fun GameDetailScreen(
         onCandidateSelected = { viewModel.onCandidateSelected(it, context) },
         onNxbrewGameSelected = viewModel::onNxbrewGameSelected,
         onNxbrewFileSelected = viewModel::onNxbrewFileSelected,
+        onAvailabilitySelected = viewModel::onAvailabilitySelected,
+        onTestSpeeds = viewModel::onTestSpeeds,
         onBack = viewModel::onBackToSources,
         onBackFromFiles = viewModel::onBackFromNxbrewFiles,
         onDismiss = viewModel::onDismissPicker,

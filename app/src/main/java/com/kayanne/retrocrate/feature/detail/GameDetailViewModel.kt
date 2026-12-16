@@ -42,6 +42,10 @@ import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.flow.update
+import com.kayanne.retrocrate.data.source.ResolvedDownload
+import com.kayanne.retrocrate.data.download.SourceSpeeds
+import com.kayanne.retrocrate.data.download.DownloadSourceResolver
 
 class GameDetailViewModel(
     savedStateHandle: SavedStateHandle,
@@ -119,21 +123,7 @@ class GameDetailViewModel(
             val game = uiState.filterIsInstance<GameDetailUiState.Loaded>().first().game
             if (offersNxbrew(game)) runCatching { NxbrewSource.prefetch(game.title, game.platform) }
         }
-        // Auto found no direct source: NXBrew's files for the game, if it has them, rather than a
-        // dead end. (Its links need one human tap, so Auto can't take them by itself.)
-        viewModelScope.launch {
-            DownloadCoordinator.downloads.collect { downloads ->
-                val failed = downloads[gameId] as? DownloadState.Failed ?: return@collect
-                if (!autoFallbackArmed || !failed.noSource) return@collect
-                autoFallbackArmed = false
-                val game = loadedGame() ?: return@collect
-                startNxbrewSearch(game, hint = "No direct download for ${game.title}. NXBrew has it:", quietIfNone = true)
-            }
-        }
     }
-
-    // Armed by Auto for a game NXBrew could have; fires once if Auto then finds no source.
-    private var autoFallbackArmed = false
 
     private fun offersNxbrew(game: Game) = game.platform.isSwitchFamily && SettingsStore.debrid.value.anyConfigured
 
@@ -230,11 +220,98 @@ class GameDetailViewModel(
         DownloadCoordinator.cancel(key)
     }
 
-    // "Auto (best match)" — the original behaviour: resolve the best source via the chain.
+    // Auto: every source is asked at once, and each row fills in as its answer arrives. The player
+    // picks where to download from, after a speed test if they like. Nothing waits on the slowest
+    // source: a row that's still checking doesn't hold up the ones already found.
+    private val found = java.util.concurrent.ConcurrentHashMap<String, ResolvedDownload>()
+    private var availabilityJob: Job? = null
+    private var appContext: Context? = null
+
     fun onAuto(context: Context) {
         val game = loadedGame() ?: return
-        autoFallbackArmed = offersNxbrew(game)
-        DownloadCoordinator.startDownload(game, context)
+        appContext = context.applicationContext
+        availabilityJob?.cancel()
+        found.clear()
+        val sources = DownloadSourceResolver.autoSources
+            .filter { source -> availableSources(game).any { it.second == source } }
+        val names = sources.map { it.siteName } + listOfNotNull(NxbrewSource.siteName.takeIf { offersNxbrew(game) })
+        _picker.value = DownloadPicker.Availability(names.map { SourceCheck(it) })
+        availabilityJob = viewModelScope.launch {
+            for (source in sources) launch {
+                val download = DownloadSourceResolver.find(source, game)
+                if (download != null) found[source.siteName] = download
+                updateCheck(source.siteName) {
+                    if (download == null) it.copy(status = SourceCheck.Status.NOT_FOUND)
+                    else it.copy(
+                        status = SourceCheck.Status.FOUND,
+                        sizeBytes = download.sizeBytes,
+                        speed = SourceSpeeds.of(context, download.siteName),
+                        speedFromPast = true,
+                        testable = download.speedTestable,
+                    )
+                }
+            }
+            if (offersNxbrew(game)) launch {
+                val games = withTimeoutOrNull(NXBREW_STEP_TIMEOUT_MS) {
+                    runCatching { NxbrewSource.searchGames(game.title, game.platform) }.getOrDefault(emptyList())
+                }.orEmpty()
+                lastNxbrewGames = games
+                updateCheck(NxbrewSource.siteName) {
+                    when {
+                        games.any { g -> g.confident } -> it.copy(status = SourceCheck.Status.FOUND, testable = false, note = "Opens an ad page once")
+                        games.isNotEmpty() -> it.copy(status = SourceCheck.Status.FOUND, testable = false, note = "Possible matches")
+                        else -> it.copy(status = SourceCheck.Status.NOT_FOUND)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun updateCheck(name: String, change: (SourceCheck) -> SourceCheck) {
+        _picker.update { picker ->
+            if (picker !is DownloadPicker.Availability) picker
+            else picker.copy(checks = picker.checks.map { if (it.source == name) change(it) else it })
+        }
+    }
+
+    /** A short test download from every source found that can take one, run side by side. */
+    fun onTestSpeeds() {
+        val picker = _picker.value as? DownloadPicker.Availability ?: return
+        val targets = picker.checks.filter { it.status == SourceCheck.Status.FOUND && it.testable && found[it.source] != null }
+        if (targets.isEmpty()) return
+        targets.forEach { t -> updateCheck(t.source) { it.copy(testing = true) } }
+        viewModelScope.launch {
+            targets.map { target ->
+                launch {
+                    val speed = found[target.source]?.let { DownloadSourceResolver.speedTest(it) }
+                    updateCheck(target.source) {
+                        when {
+                            speed == DownloadSourceResolver.UNAVAILABLE -> {
+                                found.remove(target.source)
+                                it.copy(status = SourceCheck.Status.NOT_FOUND, testing = false, note = "Refused the download")
+                            }
+                            speed == null -> it.copy(testing = false, note = "Couldn't measure")
+                            else -> it.copy(testing = false, speed = speed, speedFromPast = false, note = null)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /** Download from the source the player picked in Auto's list. */
+    fun onAvailabilitySelected(source: String) {
+        val game = loadedGame() ?: return
+        if (source == NxbrewSource.siteName) {
+            availabilityJob?.cancel()
+            startNxbrewSearch(game)
+            return
+        }
+        val download = found[source] ?: return
+        val context = appContext ?: return
+        availabilityJob?.cancel()
+        val candidate = DownloadCandidate(sourceName = source, label = download.filename, sizeBytes = download.sizeBytes) { download }
+        DownloadCoordinator.startDownload(game, candidate, context, extraLabelFor(download.filename))
         _picker.value = DownloadPicker.Hidden
     }
 
@@ -401,6 +478,7 @@ class GameDetailViewModel(
 
     fun onDismissPicker() {
         pickerJob?.cancel()
+        availabilityJob?.cancel()
         _picker.value = DownloadPicker.Hidden
     }
 
@@ -426,8 +504,28 @@ private const val SOURCE_LIST_TIMEOUT_MS = 45_000L
 private const val NXBREW_STEP_TIMEOUT_MS = 110_000L
 
 // State of the "choose where to download from" sheet.
+/** One source's row in Auto's list. [speed] in bytes per second: measured now, or from past downloads. */
+data class SourceCheck(
+    val source: String,
+    val status: Status = Status.CHECKING,
+    val sizeBytes: Long? = null,
+    val speed: Double? = null,
+    val speedFromPast: Boolean = false,
+    val testable: Boolean = true,
+    val testing: Boolean = false,
+    val note: String? = null,
+) {
+    enum class Status { CHECKING, FOUND, NOT_FOUND }
+}
+
 sealed interface DownloadPicker {
     data object Hidden : DownloadPicker
+    // Auto: every source checked at once; the player picks one (optionally after a speed test).
+    data class Availability(val checks: List<SourceCheck>) : DownloadPicker {
+        val anyTestable: Boolean get() = checks.any { it.status == SourceCheck.Status.FOUND && it.testable && !it.testing }
+        val testing: Boolean get() = checks.any { it.testing }
+        val fastest: String? get() = checks.filter { it.status == SourceCheck.Status.FOUND && it.speed != null }.maxByOrNull { it.speed!! }?.source
+    }
     // [hint] surfaces a gentle nudge (e.g. non-debrid Switch users only see Internet Archive).
     // [extra]: opened for updates, DLC or another version — no Auto, the pick downloads alongside.
     data class Sources(val sources: List<String>, val hint: String? = null, val extra: Boolean = false) : DownloadPicker

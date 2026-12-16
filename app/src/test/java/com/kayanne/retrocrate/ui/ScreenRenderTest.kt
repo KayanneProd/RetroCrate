@@ -32,6 +32,7 @@ import com.kayanne.retrocrate.feature.detail.ExtraDownload
 import com.kayanne.retrocrate.feature.detail.GameDetailUiState
 import com.kayanne.retrocrate.feature.detail.GamePage
 import com.kayanne.retrocrate.feature.detail.SourcePanel
+import com.kayanne.retrocrate.feature.detail.SourceCheck
 import com.kayanne.retrocrate.feature.detail.DownloadPicker
 import com.kayanne.retrocrate.data.source.DownloadCandidate
 import com.kayanne.retrocrate.core.ui.BackButton
@@ -518,9 +519,22 @@ class ScreenRenderTest {
     }
 
     @Test
+    fun pickerAvailability() = renderPicker(
+        DownloadPicker.Availability(
+            listOf(
+                SourceCheck("Vimm's Lair", SourceCheck.Status.NOT_FOUND),
+                SourceCheck("Debrid", SourceCheck.Status.FOUND, sizeBytes = 6_400_000_000, speed = 2_400_000.0, speedFromPast = true),
+                SourceCheck("Internet Archive", SourceCheck.Status.FOUND, sizeBytes = 6_400_000_000, speed = 18_900_000.0),
+                SourceCheck("NXBrew (DDL)", SourceCheck.Status.CHECKING, testable = false),
+            ),
+        ),
+        "picker-availability", "Internet Archive",
+    )
+
+    @Test
     fun pickerSources() = renderPicker(
         DownloadPicker.Sources(listOf("Vimm's Lair", "Internet Archive"), hint = null),
-        "picker", "Best match",
+        "picker", "Check every source",
     )
 
     @Test
