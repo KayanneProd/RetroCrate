@@ -43,8 +43,11 @@ object HttpClient {
 
 private class UserAgentInterceptor : Interceptor {
     override fun intercept(chain: Interceptor.Chain): Response {
-        val request: Request = chain.request().newBuilder()
-            .header("User-Agent", USER_AGENT)
+        val original = chain.request()
+        // A request carrying its own User-Agent keeps it: a download handed over from an in-app page
+        // must look like the same browser that cleared the site's check.
+        val request: Request = original.newBuilder()
+            .header("User-Agent", original.header("User-Agent") ?: USER_AGENT)
             .header("Accept-Language", "en-US,en;q=0.9")
             .build()
         return chain.proceed(request)

@@ -1,6 +1,8 @@
 package com.kayanne.retrocrate.data.download
 
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.Uri
 import android.provider.DocumentsContract
 import android.util.Log
@@ -20,6 +22,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import com.kayanne.retrocrate.domain.model.Platform
 import okhttp3.Call
@@ -61,6 +64,14 @@ object DownloadCoordinator {
     }
 
     private val _downloads = MutableStateFlow<Map<String, DownloadState>>(emptyMap())
+
+    // One download at a time; the rest wait their turn and show their place in line.
+    private val queue = DownloadQueue { waiting ->
+        waiting.forEachIndexed { i, key ->
+            val state = _downloads.value[key]
+            if (state is DownloadState.Queued && state.position != i + 1) update(key, DownloadState.Queued(i + 1))
+        }
+    }
     val downloads: StateFlow<Map<String, DownloadState>> = _downloads.asStateFlow()
 
     // The actual file each game resolves to (the extracted ROM name) and its download size, so the
@@ -89,30 +100,50 @@ object DownloadCoordinator {
         cancelling.add(gameId)
         runCatching { calls.remove(gameId)?.cancel() }
         jobs.remove(gameId)?.cancel()
-        _downloads.value = _downloads.value - gameId
-        _info.value = _info.value - gameId
+        _downloads.update { it - gameId }
+        _info.update { it - gameId }
     }
 
     // Auto: resolve the best source via the chain (with the debrid non-cached fallback).
     fun startDownload(game: Game, context: Context) = start(game, context, candidate = null)
 
+    // The games behind every download key, including extras (an update or DLC is shown as
+    // "Game · Update 1.0.2"), so Downloads can name a key the catalog doesn't know.
+    private val _targets = MutableStateFlow<Map<String, Game>>(emptyMap())
+    val targets: StateFlow<Map<String, Game>> = _targets.asStateFlow()
+
     // Manual: download the specific source/file the user picked in the source sheet.
-    fun startDownload(game: Game, candidate: DownloadCandidate, context: Context) =
-        start(game, context, candidate)
+    // [extraLabel] makes this an extra download for the game (an update, DLC, another version) with
+    // its own slot, instead of the game's own download.
+    fun startDownload(game: Game, candidate: DownloadCandidate, context: Context, extraLabel: String? = null) =
+        start(game, context, candidate, extraLabel = extraLabel)
 
     // DDL path: a file-host link captured from a site (after its ad-shortener) — unlock it via debrid,
     // then download + extract like anything else. [subfolder] routes updates/DLC into their own folder
     // under the platform tree (base games pass null and land at the root).
-    fun startDownloadFromLink(game: Game, hosterUrl: String, context: Context, subfolder: String? = null) =
-        start(game, context, candidate = null, hosterLink = hosterUrl, subfolder = subfolder)
+    fun startDownloadFromLink(
+        game: Game,
+        hosterUrl: String,
+        context: Context,
+        subfolder: String? = null,
+        extraLabel: String? = null,
+    ) = start(game, context, candidate = null, hosterLink = hosterUrl, subfolder = subfolder, extraLabel = extraLabel)
 
     private fun start(
-        game: Game,
+        original: Game,
         context: Context,
         candidate: DownloadCandidate?,
         hosterLink: String? = null,
         subfolder: String? = null,
+        extraLabel: String? = null,
     ) {
+        // An extra runs as its own "game": its own key, named "Game · Label" everywhere it shows.
+        val game = if (extraLabel == null) {
+            original
+        } else {
+            original.copy(id = DownloadKeys.extra(original.id, extraLabel), title = "${original.title} · $extraLabel")
+        }
+        _targets.update { it + (game.id to game) }
         val current = _downloads.value[game.id]
         if (current is DownloadState.InProgress || current is DownloadState.Queued) {
             Log.i(TAG, "Already downloading ${game.title}; ignoring duplicate request.")
@@ -120,13 +151,13 @@ object DownloadCoordinator {
         }
         val appContext = context.applicationContext
         cancelling.remove(game.id) // fresh start clears any stale stop flag from a prior cancel
-        update(game.id, DownloadState.Queued(position = 0))
+        update(game.id, DownloadState.Queued(position = 1))
         // Start the foreground service while we're still in the foreground (user just tapped
         // Install) so the download survives the screen turning off or the app being backgrounded.
         DownloadService.start(appContext)
         val job = scope.launch {
             try {
-                runDownload(game, appContext, candidate, hosterLink, subfolder)
+                queue.run(game.id) { runDownload(game, appContext, candidate, hosterLink, subfolder) }
             } catch (t: Throwable) {
                 if (game.id in cancelling) {
                     Log.i(TAG, "Download stopped for ${game.title}")
@@ -270,7 +301,21 @@ object DownloadCoordinator {
             }
             // Progress tracks raw bytes pulled over the wire (the compressed total for archives).
             val total = body.contentLength().takeIf { it > 0 } ?: resolved.sizeBytes
-            val counting = CountingInputStream(body.byteStream())
+            // If the connection drops (screen off, Wi-Fi blip), pick up at the same byte instead of
+            // failing and making the player start a multi-GB download over.
+            val validator = response.header("ETag")?.takeUnless { it.startsWith("W/") }
+                ?: response.header("Last-Modified")
+            val resuming = ResumingInputStream(
+                initial = body.byteStream(),
+                isCancelled = { game.id in cancelling },
+                waitBeforeRetry = { attempt ->
+                    Log.w(TAG, "Connection lost for ${game.title}; retry $attempt")
+                    waitToReconnect(context, game.id, attempt)
+                },
+                onResumed = { offset -> Log.i(TAG, "Resumed ${game.title} at $offset bytes") },
+                reopen = { offset -> reopenAt(game.id, request, offset, validator) },
+            )
+            val counting = CountingInputStream(resuming)
 
             // Trust the server's real filename for format detection — Vimm's serves larger/disc games
             // as .7z (not the .zip our resolver guesses), and the extension decides the decompressor.
@@ -315,7 +360,7 @@ object DownloadCoordinator {
                 return
             }
 
-            _info.value = _info.value + (game.id to DownloadInfo(rom.romName, total))
+            _info.update { it + (game.id to DownloadInfo(rom.romName, total)) }
 
             tree.findFile(rom.romName)?.delete()
             val outFile = tree.createFile(mimeFor(rom.romName), rom.romName) ?: run {
@@ -482,7 +527,7 @@ object DownloadCoordinator {
                         return
                     }
                     val romName = ArchiveExtractor.romName(item.path)
-                    _info.value = _info.value + (game.id to DownloadInfo(romName, total))
+                    _info.update { it + (game.id to DownloadInfo(romName, total)) }
                     tree.findFile(romName)?.delete()
                     val outFile = tree.createFile(mimeFor(romName), romName) ?: run {
                         update(game.id, DownloadState.Failed("Couldn't create $romName in the chosen folder."))
@@ -708,7 +753,7 @@ object DownloadCoordinator {
         if (single == null) writeM3uIfMultiDisc(context, subDir, folderName, written)
         val filename = if (single != null) written[0] else folderName
         val uri = single?.uri ?: subDir.uri
-        _info.value = _info.value + (game.id to DownloadInfo(filename, total))
+        _info.update { it + (game.id to DownloadInfo(filename, total)) }
         update(game.id, DownloadState.Completed(uri.toString()))
         DownloadHistoryStore.add(
             context,
@@ -799,6 +844,43 @@ object DownloadCoordinator {
         if (header.isNullOrBlank()) return null
         val match = Regex("filename\\*?=(?:UTF-8'')?\"?([^\";]+)\"?", RegexOption.IGNORE_CASE).find(header)
         return match?.groupValues?.get(1)?.trim()?.takeIf { it.isNotBlank() }
+    }
+
+    // Waits out a dropped connection: first for the device to be back online (up to 5 min — e.g.
+    // Wi-Fi reconnecting after the screen turns off), then a short backoff before trying again.
+    private fun waitToReconnect(context: Context, gameId: String, attempt: Int) {
+        val connectivity = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        val deadline = System.currentTimeMillis() + 5 * 60_000L
+        while (gameId !in cancelling && System.currentTimeMillis() < deadline) {
+            val caps = connectivity.getNetworkCapabilities(connectivity.activeNetwork)
+            if (caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true) break
+            Thread.sleep(1_000)
+        }
+        val backoff = minOf(2_000L shl (attempt - 1).coerceAtMost(4), 30_000L)
+        val until = System.currentTimeMillis() + backoff
+        while (gameId !in cancelling && System.currentTimeMillis() < until) Thread.sleep(250)
+    }
+
+    // Asks the server for the rest of the file from [offset]. Null when it can't continue from there
+    // (no range support, or the file changed); throws IOException when it's worth trying again.
+    private fun reopenAt(gameId: String, original: Request, offset: Long, validator: String?): InputStream? {
+        val request = original.newBuilder()
+            .header("Range", "bytes=$offset-")
+            .apply { if (validator != null) header("If-Range", validator) }
+            .build()
+        val call = downloadClient.newCall(request)
+        calls[gameId] = call
+        if (gameId in cancelling) call.cancel()
+        val response = call.execute()
+        val start = response.header("Content-Range")
+            ?.let { Regex("bytes (\\d+)-").find(it)?.groupValues?.get(1)?.toLongOrNull() }
+        if (response.code == 206 && start == offset) return response.body.byteStream()
+        response.close()
+        if (response.code == 408 || response.code == 429 || response.code >= 500) {
+            throw IOException("HTTP ${response.code} while resuming")
+        }
+        Log.w(TAG, "Can't resume: HTTP ${response.code}, Content-Range start $start, wanted $offset")
+        return null
     }
 
     // Counts raw bytes read so download progress reflects network transfer even when the stream is
@@ -897,7 +979,7 @@ object DownloadCoordinator {
         // Once a stop is in flight, ignore the coroutine's trailing progress/error updates — cancel()
         // has already set the final (absent) state and these would just flicker it back.
         if (gameId in cancelling) return
-        _downloads.value = _downloads.value + (gameId to state)
+        _downloads.update { it + (gameId to state) }
     }
 
     private fun mimeFor(filename: String): String {

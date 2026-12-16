@@ -45,6 +45,9 @@ workRuntime = "2.10.5"
 
 # Test
 junit = "4.13.2"
+# JVM screenshot renders of real Compose UI (no emulator): Robolectric + Roborazzi
+robolectric = "4.18.1"
+roborazzi = "1.82.0"
 junitVersion = "1.3.0"
 espressoCore = "3.7.0"
 
@@ -99,6 +102,9 @@ androidx-work-runtime-ktx = { group = "androidx.work", name = "work-runtime-ktx"
 
 # Test
 junit = { group = "junit", name = "junit", version.ref = "junit" }
+robolectric = { group = "org.robolectric", name = "robolectric", version.ref = "robolectric" }
+roborazzi-compose = { group = "io.github.takahirom.roborazzi", name = "roborazzi-compose", version.ref = "roborazzi" }
+roborazzi = { group = "io.github.takahirom.roborazzi", name = "roborazzi", version.ref = "roborazzi" }
 androidx-junit = { group = "androidx.test.ext", name = "junit", version.ref = "junitVersion" }
 androidx-espresso-core = { group = "androidx.test.espresso", name = "espresso-core", version.ref = "espressoCore" }
 

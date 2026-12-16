@@ -145,6 +145,10 @@ class SearchViewModel : ViewModel() {
         onSearch()
     }
 
+    fun onClearRecent() {
+        viewModelScope.launch { RecentSearchesStore.clear() }
+    }
+
     fun onResultOpened() {
         val q = _submittedQuery.value
         if (q.isNotBlank()) viewModelScope.launch { RecentSearchesStore.add(q) }

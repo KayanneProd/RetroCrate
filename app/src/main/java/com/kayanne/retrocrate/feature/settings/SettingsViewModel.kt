@@ -38,6 +38,20 @@ class SettingsViewModel : ViewModel() {
         viewModelScope.launch { SettingsStore.setDebridKey(provider, key) }
     }
 
+    val uiSounds = SettingsStore.uiSounds
+
+    fun onSetUiSounds(enabled: Boolean) {
+        viewModelScope.launch { SettingsStore.setUiSounds(enabled) }
+    }
+
+    val scrollHaptics = SettingsStore.scrollHaptics
+
+    fun onSetScrollHaptics(enabled: Boolean) {
+        viewModelScope.launch { SettingsStore.setScrollHaptics(enabled) }
+        // Let them feel what they just turned on.
+        if (enabled) com.kayanne.retrocrate.core.ui.UiSounds.tick(force = true)
+    }
+
     fun onSetEnglishOnly(enabled: Boolean) {
         viewModelScope.launch { SettingsStore.setEnglishOnly(enabled) }
     }

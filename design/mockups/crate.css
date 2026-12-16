@@ -1,0 +1,102 @@
+/* RetroCrate "Crate" mockup styles. Tokens mirror DESIGN.md §2. Viewport = 960×540 dp (AYN Thor main screen at 2×). */
+@import url("fonts/fonts.css");
+
+:root {
+  --bg: #0A0C10; --surface: #12161D; --raised: #1A1F28; --high: #242B36; --outline: #2C3440;
+  --text: #EEF2F6; --text2: #A3ADBA; --text3: #738091;
+  --focus: #66C0F4; --gold: #FFC83D; --danger: #FF5A5F;
+  --go-a: #A4E400; --go-b: #5BA300; --go-on: #0B1400;
+  --snes: #B39DFF; --n64: #3DDC84; --ps1: #C9D2DE; --gba: #FF7AB6; --gen: #4F8DFF; --ps2: #2FD3E0;
+  --ambient: 120, 90, 200; /* set per screen from the focused game's art */
+  --r-card: 10px; --r-sheet: 14px;
+  --spring: cubic-bezier(.2, .9, .25, 1.05);
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { width: 960px; height: 540px; overflow: hidden; background: var(--bg); }
+body { font-family: "Barlow", sans-serif; color: var(--text); font-size: 15px; line-height: 1.4;
+  -webkit-font-smoothing: antialiased; position: relative; }
+.display { font-family: "Barlow Semi Condensed", "Barlow", sans-serif; font-weight: 700; letter-spacing: -.01em; }
+
+/* ---------- ambient backdrop: tinted by the focused game ---------- */
+.ambient { position: absolute; inset: 0; z-index: 0; overflow: hidden; }
+.ambient img { position: absolute; right: -40px; top: -20px; width: 760px; height: 600px; object-fit: cover;
+  image-rendering: pixelated; filter: saturate(1.15); opacity: .9; }
+.ambient::after { content: ""; position: absolute; inset: 0;
+  background:
+    linear-gradient(90deg, var(--bg) 18%, rgba(10,12,16,.82) 42%, rgba(10,12,16,.25) 70%, rgba(10,12,16,.45) 100%),
+    linear-gradient(0deg, var(--bg) 2%, rgba(10,12,16,.0) 55%),
+    radial-gradient(120% 90% at 85% 10%, rgba(var(--ambient), .35), transparent 60%); }
+.ambient.soft img { filter: blur(28px) saturate(1.4); opacity: .55; image-rendering: auto; }
+
+/* ---------- top bar ---------- */
+.topbar { position: absolute; top: 0; left: 0; right: 0; height: 48px; z-index: 5; display: flex; align-items: center;
+  padding: 0 24px; gap: 4px; background: linear-gradient(180deg, rgba(10,12,16,.85), rgba(10,12,16,0)); }
+.mark { display: flex; align-items: center; gap: 8px; margin-right: 20px; font-weight: 800; letter-spacing: .12em; font-size: 13px; }
+.mark svg { width: 22px; height: 22px; }
+.shoulder { font-size: 10px; font-weight: 700; color: var(--text2); border: 1.5px solid var(--text3); border-radius: 5px;
+  padding: 1px 5px; margin: 0 6px; }
+.tab { height: 48px; display: flex; align-items: center; padding: 0 12px; font-weight: 600; font-size: 14px; color: var(--text2); position: relative; }
+.tab.on { color: var(--text); }
+.tab.on::after { content: ""; position: absolute; left: 12px; right: 12px; bottom: 9px; height: 3px; border-radius: 3px; background: var(--focus);
+  box-shadow: 0 0 12px rgba(102,192,244,.7); }
+.topbar .spacer { flex: 1; }
+.dl-pill { display: flex; align-items: center; gap: 8px; height: 30px; padding: 0 12px 0 6px; border-radius: 99px; background: rgba(26,31,40,.85);
+  font-size: 12.5px; font-weight: 600; color: var(--text); }
+.ring { width: 20px; height: 20px; border-radius: 50%; background: conic-gradient(var(--go-a) calc(var(--p) * 1%), var(--high) 0);
+  display: grid; place-items: center; }
+.ring::after { content: ""; width: 14px; height: 14px; border-radius: 50%; background: var(--raised); }
+.clock { font-size: 13px; font-weight: 600; color: var(--text2); margin-left: 14px; }
+
+/* ---------- controller hints ---------- */
+.hints { position: absolute; left: 0; right: 0; bottom: 0; height: 34px; z-index: 6; display: flex; justify-content: flex-end; align-items: center;
+  gap: 18px; padding: 0 24px; background: linear-gradient(0deg, rgba(10,12,16,.96) 40%, rgba(10,12,16,0)); font-size: 12.5px; font-weight: 600; color: var(--text2); }
+.hints > span { display: flex; align-items: center; gap: 6px; }
+.btn-glyph { width: 18px; height: 18px; border-radius: 50%; background: var(--text); color: var(--bg); font-size: 10.5px; font-weight: 800;
+  display: grid; place-items: center; }
+
+/* ---------- chips & buttons ---------- */
+.chip { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 10px; border-radius: 99px; font-size: 12px; font-weight: 600;
+  background: rgba(36,43,54,.8); color: var(--text); }
+.chip .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--c, var(--focus)); }
+.meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; color: var(--text2); font-size: 13px; font-weight: 500; }
+.meta .sep { width: 3px; height: 3px; border-radius: 50%; background: var(--text3); }
+
+.btn { height: 44px; padding: 0 20px; border-radius: 99px; display: inline-flex; align-items: center; gap: 9px; font-weight: 700; font-size: 15px;
+  border: 0; color: var(--text); background: rgba(36,43,54,.85); }
+.btn svg { width: 20px; height: 20px; }
+.btn.go { color: var(--go-on); background: linear-gradient(180deg, var(--go-a), var(--go-b));
+  box-shadow: 0 6px 22px -6px rgba(140,210,0,.55), inset 0 1px 0 rgba(255,255,255,.35); }
+.btn.icon { width: 44px; padding: 0; justify-content: center; }
+.btn.focused { outline: 3px solid var(--text); outline-offset: 3px; transform: scale(1.04); }
+.btn small { font-weight: 600; opacity: .7; font-size: 13px; }
+
+/* ---------- capsules (box art) ---------- */
+.rail-h { display: flex; align-items: baseline; gap: 10px; margin: 0 0 10px; }
+.rail-h h3 { font-size: 17px; font-weight: 700; }
+.rail-h .more { font-size: 12.5px; color: var(--text3); font-weight: 600; }
+.rail { display: flex; gap: 14px; }
+.cap { position: relative; width: 112px; height: 150px; border-radius: var(--r-card); overflow: hidden; flex: none; background: var(--surface);
+  transition: transform .3s var(--spring); }
+.cap .fill { position: absolute; inset: -20px; width: calc(100% + 40px); height: calc(100% + 40px); object-fit: cover; filter: blur(14px) saturate(1.3) brightness(.7); }
+.cap .art { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+.cap.portrait .art { object-fit: cover; }
+.cap .badge { position: absolute; top: 6px; right: 6px; width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center;
+  background: linear-gradient(180deg, var(--go-a), var(--go-b)); color: var(--go-on); box-shadow: 0 2px 6px rgba(0,0,0,.5); }
+.cap .badge svg { width: 13px; height: 13px; }
+.cap .plat { position: absolute; left: 6px; bottom: 6px; height: 18px; padding: 0 6px; border-radius: 5px; font-size: 10px; font-weight: 800; letter-spacing: .04em;
+  background: rgba(10,12,16,.78); color: var(--c); display: flex; align-items: center; }
+.cap.focus { transform: scale(1.08); overflow: visible; z-index: 2; }
+.cap.focus .clip { position: absolute; inset: 0; border-radius: var(--r-card); overflow: hidden; }
+.cap.focus::before { content: ""; position: absolute; inset: -5px; border-radius: 14px; border: 3px solid var(--text);
+  box-shadow: 0 0 0 1px rgba(0,0,0,.4), 0 10px 40px -4px rgba(var(--ambient), .85); }
+.cap-label { position: absolute; top: calc(100% + 12px); left: -14px; width: 140px; text-align: center; font-size: 13px; font-weight: 700; line-height: 1.2; }
+.cap-label small { display: block; font-weight: 500; color: var(--text2); font-size: 11.5px; margin-top: 2px; }
+
+/* ---------- misc ---------- */
+.screen { position: absolute; inset: 0; z-index: 1; }
+.label { font-size: 11.5px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--text3); }
+.progress { height: 6px; border-radius: 6px; background: var(--high); overflow: hidden; }
+.progress > i { display: block; height: 100%; width: calc(var(--p) * 1%); border-radius: 6px;
+  background: linear-gradient(90deg, var(--go-b), var(--go-a)); box-shadow: 0 0 10px rgba(164,228,0,.5); }
+.annot { position: absolute; z-index: 20; font: 600 11px/1.3 "Barlow", sans-serif; color: #FFC83D; background: rgba(0,0,0,.75);
+  border: 1px dashed rgba(255,200,61,.7); border-radius: 6px; padding: 4px 7px; max-width: 190px; }

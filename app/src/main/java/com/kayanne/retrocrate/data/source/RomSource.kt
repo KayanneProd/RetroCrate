@@ -34,10 +34,19 @@ class DownloadCandidate(
     val region: String? = null,
     val sizeBytes: Long? = null,
     val extra: String? = null,
+    // Set when the source's page sits behind a human check (Vimm's Cloudflare check): the app shows
+    // this page so the player clears the check on their own device, then [finish] turns the download
+    // link the page offers (plus the browser session's headers) into the download.
+    val webPage: WebPageStep? = null,
     val resolve: suspend () -> ResolvedDownload?,
 ) {
     val id: String get() = "$sourceName|$label|$region|$extra"
 }
+
+class WebPageStep(
+    val pageUrl: String,
+    val finish: (downloadUrl: String, headers: Map<String, String>) -> ResolvedDownload,
+)
 
 // Everything a source needs to find the right file, derived from a Game.
 data class ResolveQuery(

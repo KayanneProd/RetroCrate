@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>RetroCrate — Library</title>
+<link rel="stylesheet" href="crate.css"><script src="games.js"></script>
+<style>
+  .filters { position: absolute; left: 40px; right: 40px; top: 60px; display: flex; align-items: center; gap: 8px; }
+  .seg { height: 32px; padding: 0 14px; border-radius: 99px; display: flex; align-items: center; gap: 7px; font-weight: 600; font-size: 13.5px; color: var(--text2); }
+  .seg b { font-weight: 600; color: var(--text3); font-size: 12px; }
+  .seg.on { background: var(--text); color: var(--bg); } .seg.on b { color: #4A5361; }
+  .filters .spacer { flex: 1; }
+  .sortby { display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; color: var(--text2); }
+  .sortby svg { width: 18px; height: 18px; }
+  .plats { position: absolute; left: 40px; top: 104px; display: flex; gap: 8px; }
+  .grid { position: absolute; left: 40px; right: 24px; top: 146px; display: flex; flex-wrap: wrap; gap: 60px 14px; align-items: flex-end; }
+  .ambient.soft img { left: 300px; right: auto; }
+  .plats .chip b { color: var(--text3); font-weight: 600; }
+</style></head>
+<body style="--ambient:30,90,200">
+<div class="ambient soft"><img id="bg" alt=""></div>
+<div class="screen">
+  <div class="filters">
+    <div class="seg on">All games <b>128</b></div>
+    <div class="seg">On device <b>42</b></div>
+    <div class="seg">Wishlist <b>9</b></div>
+    <div class="seg">Collections</div>
+    <div class="spacer"></div>
+    <div class="sortby" id="sort"></div>
+  </div>
+  <div class="plats">
+    <span class="chip"><span class="dot" style="--c:var(--snes)"></span>SNES <b>31</b></span>
+    <span class="chip"><span class="dot" style="--c:var(--n64)"></span>N64 <b>12</b></span>
+    <span class="chip"><span class="dot" style="--c:var(--ps1)"></span>PlayStation <b>24</b></span>
+    <span class="chip"><span class="dot" style="--c:var(--gba)"></span>GBA <b>18</b></span>
+    <span class="chip"><span class="dot" style="--c:var(--gen)"></span>Genesis <b>15</b></span>
+    <span class="chip"><span class="dot" style="--c:var(--ps2)"></span>PS2 <b>7</b></span>
+  </div>
+  <div class="grid" id="grid"></div>
+</div>
+<script>
+  document.getElementById("bg").src = art("sonic2");
+  document.getElementById("sort").innerHTML = ICON.sort + "Recently added";
+  const items = [
+    ["sonic2", { focus: true, owned: true, label: true }], ["alttp", { owned: true }], ["crash", {}], ["sm64", { owned: true }],
+    ["emerald", { wish: true }], ["sotc", { owned: true }],
+    ["dkc", {}], ["goldeneye", { owned: true }], ["sotn", { owned: true }], ["smw", {}], ["sor2", { wish: true }],
+  ];
+  document.getElementById("grid").innerHTML = items.map(([k, o]) => cap(k, { h: 140, ...o })).join("");
+  document.body.insertAdjacentHTML("afterbegin", topbar("Library"));
+  document.body.insertAdjacentHTML("beforeend", hints([["A", "Details"], ["X", "Filter"], ["Y", "Sort"], ["B", "Back"]]));
+</script>
+</body></html>

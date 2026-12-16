@@ -26,19 +26,35 @@ android {
         applicationId = "com.kayanne.retrocrate"
         minSdk = 24
         targetSdk = 36
-        versionCode = 5
-        versionName = "2.0.1"
+        versionCode = 13
+        // The release workflow appends "-nightly.<run>+<sha>" to nightly builds.
+        versionName = "2.1.0-beta.8" + (System.getenv("RC_VERSION_SUFFIX") ?: "")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         buildConfigField("String", "THEGAMESDB_API_KEY", "\"$theGamesDbApiKey\"")
     }
 
+    // CI (the release workflow) passes the long-lived key through these variables so every build
+    // carries the same signature and installs as an update. Locally they're unset and the machine's
+    // debug key is used, as before.
+    val ciKeystore = System.getenv("RC_KEYSTORE_FILE")?.let(::file)?.takeIf { it.isFile }
+    signingConfigs {
+        if (ciKeystore != null) {
+            create("ci") {
+                storeFile = ciKeystore
+                storePassword = System.getenv("RC_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("RC_KEY_ALIAS")
+                keyPassword = System.getenv("RC_KEY_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
         release {
             // Personal app, never on the Play Store. Sign release with the debug key so it installs
             // as an in-place update over the debug builds already on the device (same signature).
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName(if (ciKeystore != null) "ci" else "debug")
             isMinifyEnabled = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
@@ -53,6 +69,16 @@ android {
     buildFeatures {
         compose = true
         buildConfig = true
+    }
+    testOptions {
+        // Robolectric needs merged resources (fonts, raw sounds) for the screenshot renders.
+        unitTests.isIncludeAndroidResources = true
+        // Forward -Droborazzi.test.record=true (and RC_ART_DIR) from the Gradle command line.
+        unitTests.all { test ->
+            System.getProperties().stringPropertyNames().filter { it.startsWith("roborazzi.") }
+                .forEach { test.systemProperty(it, System.getProperty(it)) }
+            System.getenv("RC_ART_DIR")?.let { test.environment("RC_ART_DIR", it) }
+        }
     }
 }
 
@@ -110,6 +136,11 @@ dependencies {
 
     // Test
     testImplementation(libs.junit)
+    testImplementation(libs.robolectric)
+    testImplementation(libs.roborazzi)
+    testImplementation(libs.roborazzi.compose)
+    testImplementation(platform(libs.androidx.compose.bom))
+    testImplementation(libs.androidx.compose.ui.test.junit4)
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)
     androidTestImplementation(libs.androidx.espresso.core)
     androidTestImplementation(libs.androidx.junit)

@@ -1,0 +1,120 @@
+# Builds a signed APK and publishes it on the Releases page.
+#
+#  - Push to main or claude/ui-overhaul (or "Run workflow" by hand)
+#      → replaces the rolling "nightly" pre-release.
+#  - Push a tag like v2.1.0
+#      → a normal release for that tag.
+#
+# Every build is signed with the same key (repository secrets below), so each one installs as an
+# update over the last without wiping app data. Without the secrets the workflow stops, rather than
+# publishing an APK that won't install over yours.
+#
+# Secrets (Settings → Secrets and variables → Actions):
+#   RC_KEYSTORE_BASE64    the keystore file, base64-encoded
+#   RC_KEYSTORE_PASSWORD  keystore password      (Android debug keystore: android)
+#   RC_KEY_ALIAS          key alias              (Android debug keystore: androiddebugkey)
+#   RC_KEY_PASSWORD       key password           (Android debug keystore: android)
+
+name: Release
+
+on:
+  push:
+    branches: [main, claude/ui-overhaul]
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 30   # enough history for the "Recent changes" list
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Restore signing key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.RC_KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            echo "::error::The RC_KEYSTORE_BASE64 secret is not set. See the comment at the top of .github/workflows/release.yml."
+            exit 1
+          fi
+          echo "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/release.keystore"
+          echo "RC_KEYSTORE_FILE=$RUNNER_TEMP/release.keystore" >> "$GITHUB_ENV"
+
+      - name: Work out the version
+        id: version
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            echo "kind=tag" >> "$GITHUB_OUTPUT"
+            echo "tag=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
+          else
+            echo "kind=nightly" >> "$GITHUB_OUTPUT"
+            echo "tag=nightly" >> "$GITHUB_OUTPUT"
+            echo "RC_VERSION_SUFFIX=-nightly.${GITHUB_RUN_NUMBER}+${GITHUB_SHA::7}" >> "$GITHUB_ENV"
+          fi
+
+      - name: Test and build
+        env:
+          RC_KEYSTORE_PASSWORD: ${{ secrets.RC_KEYSTORE_PASSWORD }}
+          RC_KEY_ALIAS: ${{ secrets.RC_KEY_ALIAS }}
+          RC_KEY_PASSWORD: ${{ secrets.RC_KEY_PASSWORD }}
+        run: bash ./gradlew --no-daemon :app:testDebugUnitTest :app:assembleRelease
+
+      - name: Name the APK
+        id: apk
+        run: |
+          VERSION=$(jq -r '.elements[0].versionName' app/build/outputs/apk/release/output-metadata.json)
+          NAME="RetroCrate-${VERSION//+/-}.apk"
+          cp app/build/outputs/apk/release/app-release.apk "$NAME"
+          echo "name=$NAME" >> "$GITHUB_OUTPUT"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          "$ANDROID_HOME"/build-tools/$(ls "$ANDROID_HOME"/build-tools | sort -V | tail -1)/apksigner verify --print-certs "$NAME" | grep SHA-256
+
+      - name: Publish nightly
+        if: steps.version.outputs.kind == 'nightly'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete nightly --cleanup-tag --yes || true
+          cat > notes.md <<NOTES
+          Rolling build of \`${GITHUB_REF_NAME}\` at ${GITHUB_SHA::7}, built $(date -u '+%Y-%m-%d %H:%M UTC').
+          Untested on hardware: may be broken. Installs as an update over any other build signed with the same key.
+
+          **Recent changes**
+          $(git log -10 --pretty='- %s')
+          NOTES
+          gh release create nightly "${{ steps.apk.outputs.name }}" \
+            --prerelease --target "$GITHUB_SHA" \
+            --title "Nightly — ${{ steps.apk.outputs.version }}" \
+            --notes-file notes.md
+
+      - name: Publish tagged release
+        if: steps.version.outputs.kind == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            gh release upload "$TAG" "${{ steps.apk.outputs.name }}" --clobber
+          else
+            PRERELEASE=""
+            [[ "$TAG" == *-* ]] && PRERELEASE="--prerelease"
+            gh release create "$TAG" "${{ steps.apk.outputs.name }}" $PRERELEASE \
+              --title "RetroCrate ${TAG#v}" --generate-notes
+          fi

@@ -50,6 +50,17 @@ object SettingsStore {
     private val _filters = MutableStateFlow(CatalogFilters())
     val filters: StateFlow<CatalogFilters> = _filters.asStateFlow()
 
+    // Navigation sounds (D-pad / stick moves, select, back). On by default — DESIGN.md §1 Delight.
+    private val _uiSounds = MutableStateFlow(true)
+    val uiSounds: StateFlow<Boolean> = _uiSounds.asStateFlow()
+    private val uiSoundsKey = booleanPreferencesKey("ui_sounds")
+
+    // Light vibration tick on each D-pad / stick move. Opt-in: DESIGN.md keeps haptics for commits
+    // by default, but some people want scrolling to feel physical.
+    private val _scrollHaptics = MutableStateFlow(false)
+    val scrollHaptics: StateFlow<Boolean> = _scrollHaptics.asStateFlow()
+    private val scrollHapticsKey = booleanPreferencesKey("scroll_haptics")
+
     private val premiumizeKey = stringPreferencesKey("debrid_premiumize")
     private val realDebridKey = stringPreferencesKey("debrid_realdebrid")
     private val englishOnlyKey = booleanPreferencesKey("filter_english_only")
@@ -79,6 +90,18 @@ object SettingsStore {
             englishOnly = prefs[englishOnlyKey] ?: true,
             hideShovelware = prefs[hideShovelwareKey] ?: true,
         )
+        _uiSounds.value = prefs[uiSoundsKey] ?: true
+        _scrollHaptics.value = prefs[scrollHapticsKey] ?: false
+    }
+
+    suspend fun setUiSounds(enabled: Boolean) {
+        _uiSounds.value = enabled
+        dataStore.edit { it[uiSoundsKey] = enabled }
+    }
+
+    suspend fun setScrollHaptics(enabled: Boolean) {
+        _scrollHaptics.value = enabled
+        dataStore.edit { it[scrollHapticsKey] = enabled }
     }
 
     suspend fun setEnglishOnly(enabled: Boolean) {

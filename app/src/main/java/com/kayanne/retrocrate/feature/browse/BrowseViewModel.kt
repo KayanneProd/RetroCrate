@@ -4,6 +4,8 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.navigation.toRoute
+import com.kayanne.retrocrate.data.library.LocalLibrary
+import com.kayanne.retrocrate.data.persistence.LibraryStore
 import com.kayanne.retrocrate.data.repository.GameCatalogRepository
 import com.kayanne.retrocrate.domain.model.Game
 import com.kayanne.retrocrate.domain.model.Platform
@@ -11,6 +13,7 @@ import com.kayanne.retrocrate.navigation.BrowseRoute
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -23,7 +26,7 @@ class BrowseViewModel(
     private val repository = GameCatalogRepository
     private val route = savedStateHandle.toRoute<BrowseRoute>()
 
-    val uiState: StateFlow<BrowseUiState> = repository.filteredCatalog
+    private val listing = repository.filteredCatalog
         .map { games ->
             when (route.kind) {
                 "new" -> BrowseUiState(
@@ -66,7 +69,26 @@ class BrowseViewModel(
             }
         }
         .flowOn(Dispatchers.Default)
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), BrowseUiState())
+
+    val uiState: StateFlow<BrowseUiState> = combine(
+        listing,
+        LibraryStore.savedCollections,
+        LocalLibrary.onDeviceIds, // downloaded here or already in your folders
+    ) { base, saved, owned ->
+        if (route.kind != "collection") return@combine base
+        base.copy(
+            collectionId = route.value,
+            isSaved = route.value in saved,
+            ownedCount = base.games.count { it.id in owned },
+            // Series order is release order, so the first one you don't have is the next to get.
+            nextToGet = base.games.firstOrNull { it.id !in owned },
+        )
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), BrowseUiState())
+
+    fun onToggleSaved() {
+        val id = uiState.value.collectionId ?: return
+        viewModelScope.launch { LibraryStore.toggleCollection(id) }
+    }
 
     init {
         viewModelScope.launch { repository.ensureLoaded() }
@@ -78,4 +100,9 @@ private const val NEW_LIMIT = 300
 data class BrowseUiState(
     val title: String = "",
     val games: List<Game> = emptyList(),
+    // Collection pages only.
+    val collectionId: String? = null,
+    val isSaved: Boolean = false,
+    val ownedCount: Int = 0,
+    val nextToGet: Game? = null,
 )

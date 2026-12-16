@@ -44,8 +44,9 @@ fun CollectionCard(
     Box(
         modifier = modifier
             .width(width)
-            .aspectRatio(3f / 4f)
-            .clip(RoundedCornerShape(12.dp))
+            .aspectRatio(4f / 3f)
+            .crateFocus(shape = RoundedCornerShape(10.dp))
+            .clip(RoundedCornerShape(10.dp))
             .background(MaterialTheme.colorScheme.surfaceContainerHigh)
             .clickable(onClick = onClick),
     ) {
@@ -107,5 +108,13 @@ private fun CollageCell(url: String?, modifier: Modifier = Modifier) {
                 modifier = Modifier.fillMaxSize(),
             )
         }
+    }
+}
+
+/** Up to a few covers side by side, each cropped to fill: reads as "a series" at any count. */
+@Composable
+internal fun CoverStrip(urls: List<String>, modifier: Modifier = Modifier) {
+    Row(modifier = modifier.background(com.kayanne.retrocrate.core.designsystem.CrateColors.SurfaceRaised)) {
+        urls.forEach { url -> CollageCell(url, Modifier.weight(1f).fillMaxHeight()) }
     }
 }

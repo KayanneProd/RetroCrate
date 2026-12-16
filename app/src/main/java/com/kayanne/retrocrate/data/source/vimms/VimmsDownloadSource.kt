@@ -9,6 +9,7 @@ import com.kayanne.retrocrate.data.source.ResolvedDownload
 import com.kayanne.retrocrate.data.source.RomMatcher
 import com.kayanne.retrocrate.data.source.RomSource
 import com.kayanne.retrocrate.data.source.TitleSearch
+import com.kayanne.retrocrate.data.source.WebPageStep
 import com.kayanne.retrocrate.domain.model.Game
 import com.kayanne.retrocrate.domain.model.Platform
 import com.kayanne.retrocrate.domain.model.Source
@@ -53,6 +54,15 @@ object VimmsDownloadSource : RomSource {
                     sizeBytes = null,
                     extra = entry.year?.toString(),
                     resolve = { resolveEntry(entry, query) },
+                    webPage = WebPageStep(VimmsPaths.gameDetailUrl(entry.vimmsId)) { url, headers ->
+                        ResolvedDownload(
+                            siteName = siteName,
+                            filename = zipName(entry, query),
+                            downloadUrl = url,
+                            sizeBytes = null,
+                            headers = headers,
+                        )
+                    },
                 )
             }
     }
@@ -138,16 +148,19 @@ object VimmsDownloadSource : RomSource {
             Log.w(TAG, "No parseable download form for \"${entry.title}\" (vault ${entry.vimmsId})")
             return null
         }
-        val filename = (query.romFileName?.substringBeforeLast('.') ?: entry.title)
-            .replace(Regex("[\\\\/:*?\"<>|]"), "_") + ".zip"
         return ResolvedDownload(
             siteName = siteName,
-            filename = filename,
+            filename = zipName(entry, query),
             downloadUrl = form.downloadUrl,
             sizeBytes = null,
             headers = mapOf("Referer" to pageUrl),
         )
     }
+
+    // Fallback name only: the real one comes from the server's Content-Disposition.
+    private fun zipName(entry: VimmsVaultEntry, query: ResolveQuery): String =
+        (query.romFileName?.substringBeforeLast('.') ?: entry.title)
+            .replace(Regex("[\\\\/:*?\"<>|]"), "_") + ".zip"
 
     private data class DownloadForm(val downloadUrl: String)
 
