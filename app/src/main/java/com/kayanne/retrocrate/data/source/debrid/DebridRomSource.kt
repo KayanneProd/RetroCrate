@@ -5,8 +5,10 @@ import com.kayanne.retrocrate.data.persistence.SettingsStore
 import com.kayanne.retrocrate.data.source.DownloadCandidate
 import com.kayanne.retrocrate.data.source.ResolveQuery
 import com.kayanne.retrocrate.data.source.ResolvedDownload
+import com.kayanne.retrocrate.data.source.RomMatcher
 import com.kayanne.retrocrate.data.source.RomSource
 import com.kayanne.retrocrate.domain.model.Platform
+import com.kayanne.retrocrate.domain.model.isSwitchFamily
 
 // "Click a game, find the torrents, unlock the best one" — the Diggz/Kodi-style path. Searches public
 // torrent indexers, ranks the results against the requested game, and asks the user's configured
@@ -152,14 +154,15 @@ object DebridRomSource : RomSource {
     // keeps non-Switch junk (PC scene releases, the DS version, etc.) out regardless of search term.
     private fun searchTerms(query: ResolveQuery): List<String> = when (query.platform) {
         Platform.SWITCH -> listOf(query.title, "${query.title} switch", coreTitle(query.title)).distinct()
+        Platform.SWITCH_2 -> listOf("${query.title} switch 2", query.title, coreTitle(query.title)).distinct()
         else -> listOf("${query.title} ${query.platform.displayName}", query.title).distinct()
     }
 
     private fun matchesGame(candidate: TorrentCandidate, query: ResolveQuery): Boolean {
         if (titleScore(candidate.name, coreTitle(query.title)) < TITLE_MATCH_THRESHOLD) return false
-        if (query.platform == Platform.SWITCH) {
+        if (query.platform.isSwitchFamily) {
             val n = candidate.name.lowercase()
-            return SWITCH_HINTS.any { it in n }
+            return SWITCH_HINTS.any { it in n } || RomMatcher.extensionsFor(query.platform).any { it in n }
         }
         return true
     }

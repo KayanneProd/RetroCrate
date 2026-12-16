@@ -1,5 +1,6 @@
 package com.kayanne.retrocrate.data.source.ddl
 
+import com.kayanne.retrocrate.domain.model.Platform
 import org.jsoup.Jsoup
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -205,5 +206,14 @@ class NxbrewSourceTest {
         assertEquals(2, NxbrewSource.partNumber("Part2"))
         assertEquals(10, NxbrewSource.partNumber(" part 10 "))
         assertNull(NxbrewSource.partNumber("Download"))
+    }
+
+    @Test
+    fun `a page title says which switch it is for`() {
+        assertEquals(Platform.SWITCH_2, NxbrewSource.consoleOf("Mario Kart World Switch 2 [PC Emulation]"))
+        assertEquals(Platform.SWITCH_2, NxbrewSource.consoleOf("Kirby And The Forgotten Land – Nintendo Switch 2 Edition NUP"))
+        assertEquals(Platform.SWITCH_2, NxbrewSource.consoleOf("Super Mario Bros.™ Wonder Switch™ 2 Edition"))
+        assertEquals(Platform.SWITCH, NxbrewSource.consoleOf("Kirby and the Forgotten Land Switch NSP + Update"))
+        assertEquals(Platform.SWITCH, NxbrewSource.consoleOf("Kill It With Fire 2 Switch NSP"))
     }
 }

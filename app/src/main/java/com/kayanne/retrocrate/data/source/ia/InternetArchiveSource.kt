@@ -9,6 +9,7 @@ import com.kayanne.retrocrate.data.source.ResolvedDownload
 import com.kayanne.retrocrate.data.source.RomMatcher
 import com.kayanne.retrocrate.data.source.RomSource
 import com.kayanne.retrocrate.domain.model.Platform
+import com.kayanne.retrocrate.domain.model.isSwitchFamily
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
@@ -299,8 +300,8 @@ object InternetArchiveSource : RomSource {
     // Largest payload that carries the Title ID (so we get the right game, not a DLC/other title in
     // a shared item), falling back to the largest payload overall.
     private fun pickTitleIdPayload(files: List<IaFile>, tid: String): IaFile? {
-        // A direct Switch ROM, or an extractable archive wrapping one (tar/gz/zip/7z/rar).
-        val switchExts = RomMatcher.extensionsFor(Platform.SWITCH)
+        // A direct Switch / Switch 2 ROM, or an extractable archive wrapping one (tar/gz/zip/7z/rar).
+        val switchExts = Platform.entries.filter { it.isSwitchFamily }.flatMap { RomMatcher.extensionsFor(it) }.toSet()
         val candidates = files.filter {
             !isSidecar(it.name) &&
                 (extensionOf(it.name) in switchExts || extensionOf(it.name) in ARCHIVE_EXTENSIONS)

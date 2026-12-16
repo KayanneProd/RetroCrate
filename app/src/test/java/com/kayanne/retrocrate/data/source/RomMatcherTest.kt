@@ -324,4 +324,24 @@ class RomMatcherTest {
         assertTrue(RomMatcher.titleNamesPlatform("Game Boy Advance Collection", Platform.GAME_BOY_ADVANCE))
         assertFalse(RomMatcher.titleNamesPlatform("PlayStation 2 Redump", Platform.PS1))
     }
+
+    @Test
+    fun `console names come out as whole phrases, so a sequel number never passes as a tag`() {
+        assertTrue(RomMatcher.itemNamesGame("Halo 3 Xbox 360", "Halo 3"))
+        assertTrue(RomMatcher.itemNamesGame("Mario Kart World Switch 2 NUP", "Mario Kart World"))
+        assertTrue(RomMatcher.itemNamesGame("Demon's Souls PlayStation 3 (USA)", "Demon's Souls"))
+        assertFalse(RomMatcher.itemNamesGame("Kill It With Fire 2", "Kill It With Fire"))
+        assertFalse(RomMatcher.itemNamesGame("Halo 3", "Halo"))
+        // A console name inside the game's own title is the game's, not a tag.
+        assertTrue(RomMatcher.itemNamesGame("Nintendo Switch Sports NSP", "Nintendo Switch Sports"))
+    }
+
+    @Test
+    fun `switch 2 and switch are told apart by name`() {
+        assertTrue(RomMatcher.titleNamesPlatform("Nintendo Switch 2 Games", Platform.SWITCH_2))
+        assertFalse(RomMatcher.titleNamesPlatform("Nintendo Switch 2 Games", Platform.SWITCH))
+        assertTrue(RomMatcher.titleNamesPlatform("Nintendo Switch NSP collection", Platform.SWITCH))
+        assertTrue(RomMatcher.titleNamesPlatform("Xbox 360 ISO collection", Platform.XBOX_360))
+        assertFalse(RomMatcher.titleNamesPlatform("PlayStation 3 ISOs", Platform.PS1))
+    }
 }

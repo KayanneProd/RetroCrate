@@ -5,6 +5,7 @@ import com.kayanne.retrocrate.data.network.HttpClient
 import com.kayanne.retrocrate.data.source.DownloadCandidate
 import com.kayanne.retrocrate.data.source.ResolveQuery
 import com.kayanne.retrocrate.data.source.ResolvedDownload
+import com.kayanne.retrocrate.data.source.RomMatcher
 import com.kayanne.retrocrate.data.source.RomSource
 import com.kayanne.retrocrate.domain.model.Platform
 import kotlinx.coroutines.Dispatchers
@@ -14,7 +15,7 @@ import okhttp3.Request
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
 
-// NXBrew — a Switch DDL index. Its per-game pages list host-labelled download links (Base / Update /
+// NXBrew — a Switch and Switch 2 DDL index. Its per-game pages list host-labelled download links (Base / Update /
 // DLC), but each href is an ouo.io ad-shortener, not a direct file-host URL (and debrid unlocks hosts,
 // not shorteners). So NXBrew is offered only through the **source picker** (never the Auto chain) and
 // drives its own two-step flow: [searchGames] returns the matching game pages (the picker disambiguates
@@ -25,7 +26,7 @@ import org.jsoup.nodes.Document
 //
 // Selectors here key on stable signals (the `ouo.io` href, the host keyword in the link text, the
 // `/<slug>/` game-page shape) rather than brittle CSS classes — but the live site still drifts, so
-// failures log loudly for on-device hardening (the way the Vimm's parser was fixed). Switch-only.
+// failures log loudly for on-device hardening (the way the Vimm's parser was fixed). Switch and Switch 2 only.
 object NxbrewSource : RomSource {
 
     private const val TAG = "Nxbrew"
@@ -45,7 +46,9 @@ object NxbrewSource : RomSource {
     // NXBrew search → every plausible game page, confident (real title match) ones first. Returning
     // several lets the UI disambiguate: "Kill It With Fire" and "Kill It With Fire 2" both surface, so
     // the user picks the one they mean instead of the resolver guessing (and guessing the sequel).
-    suspend fun searchGames(title: String): List<NxbrewGame> = withContext(Dispatchers.IO) {
+    // Results for the other Switch (a "Switch 2" page when this is a Switch game, or the reverse) are
+    // kept but never confident and listed last, so the right console's page is the one picked.
+    suspend fun searchGames(title: String, platform: Platform = Platform.SWITCH): List<NxbrewGame> = withContext(Dispatchers.IO) {
         val url = "$BASE/".toHttpUrl().newBuilder().addQueryParameter("s", searchTerm(title)).build().toString()
         val doc = fetchDoc(url) ?: return@withContext emptyList()
         // Select all anchors and filter in code (a Jsoup [href^=…] selector on a URL with `://` is a
@@ -70,15 +73,26 @@ object NxbrewSource : RomSource {
             // Drop clearly-unrelated results, but keep partial matches so the user can still pick if our
             // strict matcher missed the real title (the disambiguation fallback the user asked for).
             .filter { it.third >= 0.5 }
-            .sortedByDescending { it.third }
+            .sortedWith(compareByDescending<Triple<String, String, Double>> { consoleOf(it.second) == platform }.thenByDescending { it.third })
             .take(MAX_GAME_RESULTS)
             .map { (href, resultTitle, _) ->
-                NxbrewGame(title = resultTitle, pageUrl = href, confident = titleCovered(resultTitle, title))
+                NxbrewGame(
+                    title = resultTitle,
+                    pageUrl = href,
+                    confident = consoleOf(resultTitle) == platform && titleCovered(resultTitle, title),
+                )
             }
         if (games.none { it.confident } && games.isNotEmpty()) {
             Log.w(TAG, "No confident title match for \"$title\" among: ${games.take(6).joinToString { "\"${it.title}\"" }}")
         }
         games
+    }
+
+    // Which Switch a page is for. NXBrew titles name the console without the maker ("… Switch 2 NUP"),
+    // so the maker is put back before asking RomMatcher, which tells consoles apart by their names.
+    internal fun consoleOf(resultTitle: String): Platform {
+        val named = resultTitle.replace(Regex("(?i)(?<!nintendo )\\bswitch\\b"), "Nintendo Switch")
+        return if (RomMatcher.titleNamesPlatform(named, Platform.SWITCH_2)) Platform.SWITCH_2 else Platform.SWITCH
     }
 
     // NXBrew's WordPress search chokes on punctuation: searching the titledb title verbatim —

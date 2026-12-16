@@ -2,7 +2,7 @@ package com.kayanne.retrocrate.data.source
 
 import com.kayanne.retrocrate.data.source.popularity.WikiStat
 import com.kayanne.retrocrate.domain.model.Game
-import com.kayanne.retrocrate.domain.model.Platform
+import com.kayanne.retrocrate.domain.model.isSwitchFamily
 import kotlin.math.exp
 import kotlin.math.ln
 
@@ -25,7 +25,7 @@ class CatalogQuality private constructor(
     fun isMill(publisher: String?): Boolean = publisherKey(publisher)?.let { it in mills } ?: false
 
     fun isShovelware(game: Game): Boolean =
-        game.platform == Platform.SWITCH && isMill(game.publisher) && !hasArticle(game)
+        game.platform.isSwitchFamily && isMill(game.publisher) && !hasArticle(game)
 
     // "New Arrivals": the newest releases, minus shovelware, and at most one game per publisher, so a
     // publisher that ships something every week (an arcade re-release line, a port house) can't fill
@@ -50,7 +50,7 @@ class CatalogQuality private constructor(
         fun from(games: List<Game>, stats: Map<String, WikiStat>): CatalogQuality {
             if (stats.isEmpty()) return CatalogQuality(emptySet(), stats)
             val byPublisher = games.asSequence()
-                .filter { it.platform == Platform.SWITCH }
+                .filter { it.platform.isSwitchFamily }
                 .mapNotNull { game -> publisherKey(game.publisher)?.let { it to game } }
                 .groupBy({ it.first }, { it.second })
             val total = byPublisher.values.sumOf { it.size }

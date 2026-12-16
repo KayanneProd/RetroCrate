@@ -27,7 +27,7 @@ import com.kayanne.retrocrate.data.source.vimms.VimmsDownloadSource
 import com.kayanne.retrocrate.data.source.vimms.VimmsPaths
 import com.kayanne.retrocrate.domain.model.DownloadState
 import com.kayanne.retrocrate.domain.model.Game
-import com.kayanne.retrocrate.domain.model.Platform
+import com.kayanne.retrocrate.domain.model.isSwitchFamily
 import com.kayanne.retrocrate.navigation.GameDetailRoute
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -103,7 +103,7 @@ class GameDetailViewModel(
     private fun availableSources(game: Game): List<Pair<String, RomSource>> = buildList {
         if (VimmsPaths.vaults(game.platform)) add("Vimm's Lair" to VimmsDownloadSource)
         if (SettingsStore.debrid.value.anyConfigured) add("Debrid" to DebridRomSource)
-        if (game.platform == Platform.SWITCH && SettingsStore.debrid.value.anyConfigured) {
+        if (game.platform.isSwitchFamily && SettingsStore.debrid.value.anyConfigured) {
             add(NxbrewSource.siteName to NxbrewSource)
         }
         add("Internet Archive" to InternetArchiveSource)
@@ -133,7 +133,7 @@ class GameDetailViewModel(
     // Switch games get updates and DLC, so the button is always there. Elsewhere it appears once the
     // game itself is on its way or done: then it's for another version (region, revision).
     private fun moreDownloadsLabel(game: Game, base: DownloadState): String? = when {
-        game.platform == Platform.SWITCH -> "Updates & DLC"
+        game.platform.isSwitchFamily -> "Updates & DLC"
         base is DownloadState.Completed || base is DownloadState.InProgress ||
             base is DownloadState.Preparing || base is DownloadState.Queued -> "More downloads"
         else -> null
@@ -174,8 +174,8 @@ class GameDetailViewModel(
     // NXBrew/Debrid paths need a key to unlock, so without one only Internet Archive (sparse for Switch)
     // is offered. Points the user at Settings rather than leaving them with a silent dead end.
     private fun sourcesHint(game: Game): String? =
-        if (game.platform == Platform.SWITCH && !SettingsStore.debrid.value.anyConfigured) {
-            "Add a Premiumize or Real-Debrid key in Settings to unlock NXBrew (updates & DLC too) for Switch games."
+        if (game.platform.isSwitchFamily && !SettingsStore.debrid.value.anyConfigured) {
+            "Add a Premiumize or Real-Debrid key in Settings to unlock NXBrew (updates & DLC too) for ${game.platform.displayName} games."
         } else {
             null
         }
@@ -227,7 +227,7 @@ class GameDetailViewModel(
         _picker.value = DownloadPicker.Loading(NxbrewSource.siteName)
         pickerJob = viewModelScope.launch {
             val games = withTimeoutOrNull(SOURCE_LIST_TIMEOUT_MS) {
-                runCatching { NxbrewSource.searchGames(game.title) }.getOrDefault(emptyList())
+                runCatching { NxbrewSource.searchGames(game.title, game.platform) }.getOrDefault(emptyList())
             }.orEmpty()
             lastNxbrewGames = games
             val confident = games.filter { it.confident }

@@ -1,5 +1,6 @@
 package com.kayanne.retrocrate.data.source.titledb
 
+import com.kayanne.retrocrate.domain.model.Platform
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -27,5 +28,11 @@ class TitledbRulesTest {
         assertTrue(isPlayableInEnglish(listOf("ja", "en", "fr")))
         assertTrue(isPlayableInEnglish(emptyList()))
         assertFalse(isPlayableInEnglish(listOf("fr")))
+    }
+
+    @Test
+    fun `the program id says which switch a game is for`() {
+        assertEquals(Platform.SWITCH_2, platformOfProgram("0400C3F00006E000"))
+        assertEquals(Platform.SWITCH, platformOfProgram("0100E65002BB8000"))
     }
 }

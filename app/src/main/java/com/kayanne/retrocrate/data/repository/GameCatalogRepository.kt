@@ -113,7 +113,7 @@ object GameCatalogRepository : GameRepository {
             .stateIn(bgScope, SharingStarted.Eagerly, emptyList())
 
     val browsablePlatforms: List<Platform>
-        get() = (OpenVgdbSource.SUPPORTED_PLATFORMS + LibretroCatalogSource.PLATFORMS + Platform.SWITCH)
+        get() = (OpenVgdbSource.SUPPORTED_PLATFORMS + LibretroCatalogSource.PLATFORMS + Platform.SWITCH + Platform.SWITCH_2)
             .distinct().sortedBy { it.ordinal }
 
     fun initialize(context: Context) {

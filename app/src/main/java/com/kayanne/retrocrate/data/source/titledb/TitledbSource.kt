@@ -19,7 +19,7 @@ import okhttp3.Request
 import java.io.File
 import java.util.concurrent.TimeUnit
 
-// Live, auto-updating Switch releases sourced from the public blawar/titledb database (the same
+// Live, auto-updating Switch and Switch 2 releases sourced from the public blawar/titledb database (the same
 // database every Switch library tool uses). It's the authoritative list of what Switch games exist
 // and their eShop art, and it updates as new games release — so when a new title comes out, it
 // shows up here without anyone editing the app.
@@ -243,9 +243,9 @@ object TitledbSource {
                 isPlayableInEnglish(languages)
 
         fun toGame(): Game = Game(
-            id = "switch:${name.lowercase().replace(Regex("[^a-z0-9]+"), "-").trim('-')}",
+            id = "${gameIdPrefix(platformOfProgram(id))}:${name.lowercase().replace(Regex("[^a-z0-9]+"), "-").trim('-')}",
             title = name,
-            platform = Platform.SWITCH,
+            platform = platformOfProgram(id),
             titleId = id,
             releaseYear = releaseDate?.div(10000),
             releaseDate = releaseDate,
@@ -267,6 +267,15 @@ object TitledbSource {
         )
     }
 }
+
+// Which console a program id belongs to, read from the id itself: Switch programs are numbered
+// 01xxxxxxxxxxxxxx and Switch 2 programs 04xxxxxxxxxxxxxx. titledb lists both in one file.
+internal fun platformOfProgram(id: String): Platform =
+    if (id.startsWith("04")) Platform.SWITCH_2 else Platform.SWITCH
+
+// Switch games keep the ids they've always had, so history and library matches survive.
+private fun gameIdPrefix(platform: Platform): String =
+    if (platform == Platform.SWITCH) "switch" else platform.name.lowercase()
 
 // titledb lists the languages a game supports; an empty list means titledb doesn't know, so keep it.
 internal fun isPlayableInEnglish(languages: List<String>): Boolean =

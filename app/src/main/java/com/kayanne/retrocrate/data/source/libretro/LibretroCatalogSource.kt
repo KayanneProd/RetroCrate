@@ -5,6 +5,7 @@ import android.util.Log
 import com.kayanne.retrocrate.data.network.HttpClient
 import com.kayanne.retrocrate.data.source.LibretroThumbnails
 import com.kayanne.retrocrate.data.source.RomMatcher
+import com.kayanne.retrocrate.data.source.vimms.VimmsPaths
 import com.kayanne.retrocrate.domain.model.Game
 import com.kayanne.retrocrate.domain.model.Platform
 import com.kayanne.retrocrate.domain.model.Source
@@ -13,24 +14,25 @@ import kotlinx.coroutines.withContext
 import okhttp3.Request
 import java.util.concurrent.TimeUnit
 
-// Catalog source for the popular consoles OpenVGDB has no metadata for (PS2, Dreamcast, Wii U, 3DS,
-// Vita). Each of these has a libretro-thumbnails repo, and that repo's Named_Boxarts directory is a
+// Catalog source for the popular consoles OpenVGDB has no metadata for (PS2, PS3, Xbox 360, Dreamcast,
+// Wii U, 3DS, Vita). Each of these has a libretro-thumbnails repo, and that repo's Named_Boxarts directory is a
 // complete, art-backed title list: every filename is a No-Intro/Redump game name with its region,
 // and points straight at the box art. So listing that directory gives us a browsable, searchable,
 // downloadable catalog with art — without any metadata DB. There are no descriptions/genres for
 // these (libretro has none); the Detail page shows art + a gameplay snap.
 //
-// Downloads still go through the normal resolver chain: PS2 / Dreamcast / 3DS are vaulted on Vimm's
-// (exact), while Wii U / Vita fall to debrid or Internet Archive.
+// Downloads still go through the normal resolver chain: the consoles Vimm's vaults resolve there
+// (exact); the rest (Vita) fall to debrid or Internet Archive.
 object LibretroCatalogSource {
 
     private const val TAG = "LibretroCatalog"
     private const val API = "https://api.github.com/repos/libretro-thumbnails"
 
-    // Consoles catalogued from libretro (no OpenVGDB metadata). Vita/Wii U aren't on Vimm's, so they
-    // download via debrid/IA; the rest resolve on Vimm's.
+    // Consoles catalogued from libretro (no OpenVGDB metadata).
     val PLATFORMS: List<Platform> = listOf(
         Platform.PS2,
+        Platform.PS3,
+        Platform.XBOX_360,
         Platform.DREAMCAST,
         Platform.NINTENDO_3DS,
         Platform.WII_U,
@@ -68,10 +70,7 @@ object LibretroCatalogSource {
             }
         }
 
-        val vaultedOnVimms = platform == Platform.PS2 ||
-            platform == Platform.DREAMCAST ||
-            platform == Platform.NINTENDO_3DS
-        val siteName = if (vaultedOnVimms) "Vimm's Lair" else "Internet Archive"
+        val siteName = if (VimmsPaths.vaults(platform)) "Vimm's Lair" else "Internet Archive"
 
         byTitle.values.map { e ->
             Game(

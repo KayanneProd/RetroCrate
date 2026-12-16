@@ -6,8 +6,8 @@ app downloads one small file instead of making hundreds of requests on the devic
 
 Catalog titles come from the same places the app's catalog does:
   - OpenVGDB (the bundled app/src/main/assets/openvgdb.zip): retro consoles
-  - libretro-thumbnails box-art lists: PS2, Dreamcast, 3DS, Wii U, Vita
-  - titledb (US.en.json): Switch
+  - libretro-thumbnails box-art lists: PS2, PS3, Xbox 360, Dreamcast, 3DS, Wii U, Vita
+  - titledb (US.en.json): Switch and Switch 2
 
 Standard library only. Usage:
   build_popularity.py --out data/popularity.json [--limit N]

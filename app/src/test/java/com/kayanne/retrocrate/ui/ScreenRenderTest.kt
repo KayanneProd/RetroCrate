@@ -279,8 +279,8 @@ class ScreenRenderTest {
             game("crash", "Crash Bandicoot", Platform.PS1, 1996, "Platformer", "Naughty Dog"),
             game("goldeneye", "GoldenEye 007", Platform.N64, 1997, "Shooter", "Rare"),
             game("sotn", "Castlevania: Symphony of the Night", Platform.PS1, 1997, "Action", "Konami"),
-            game("dkc", "Donkey Kong Country", Platform.SNES, 1994, "Platformer", "Rare"),
-            game("smw", "Super Mario World", Platform.SNES, 1990, "Platformer", "Nintendo EAD"),
+            game("halo3", "Halo 3", Platform.XBOX_360, 2007, "Shooter", "Bungie"),
+            game("mkworld", "Mario Kart World", Platform.SWITCH_2, 2025, "Racing", "Nintendo"),
             game("emerald", "Pokémon Emerald", Platform.GAME_BOY_ADVANCE, 2004, "RPG", "Game Freak"),
         )
         val state = LibraryUiState(
@@ -416,7 +416,7 @@ class ScreenRenderTest {
     }
 
     private val searchFacets = SearchUiState(
-        availablePlatforms = listOf(Platform.NES, Platform.SNES, Platform.N64, Platform.GAMECUBE, Platform.GAME_BOY_ADVANCE, Platform.GENESIS, Platform.PS1, Platform.PS2),
+        availablePlatforms = listOf(Platform.NES, Platform.SNES, Platform.N64, Platform.GAMECUBE, Platform.GAME_BOY_ADVANCE, Platform.GENESIS, Platform.PS1, Platform.PS2, Platform.PS3, Platform.XBOX_360, Platform.SWITCH, Platform.SWITCH_2),
         availableGenres = listOf("Action", "Adventure", "Fighting", "Platformer", "Puzzle", "Racing", "RPG", "Shooter", "Sports", "Strategy"),
         catalogSize = 18204,
     )

@@ -15,22 +15,11 @@ object RomMatcher {
     // beats silently downloading Mario Party when the user asked for Mario Kart.
     private const val MATCH_THRESHOLD = 0.85
 
-    val ROM_EXTENSIONS: Set<String> = setOf(
-        // Nintendo cartridge / disc
-        "nes", "fds", "unf", "smc", "sfc", "z64", "n64", "v64", "gb", "gbc", "gba", "vb",
-        "nds", "dsi", "srl", "3ds", "cci", "cxi", "cia", "iso", "wbfs", "rvz", "gcm", "gcz", "wad", "nsp", "xci",
-        "nsz", "xcz", "wud", "wux", "wua", "vpk", "cso",
-        // Sega
-        "md", "smd", "gen", "32x", "sms", "gg", "sat", "cdi", "gdi", "chd",
-        // NEC
-        "pce",
-        // Atari
-        "a26", "a52", "a78", "lnx", "lyx", "j64", "jag",
-        // Sony
-        "img", "cue", "bin", "pbp", "cso",
-        // Archives the ROM is usually wrapped in
-        "zip", "7z", "rar",
-    )
+    // Every console's own file types plus the archives a ROM usually comes wrapped in, built from
+    // extensionsFor so a new console's formats count everywhere without a second list to keep.
+    val ROM_EXTENSIONS: Set<String> by lazy {
+        Platform.entries.flatMapTo(HashSet()) { extensionsFor(it) } + ARCHIVE_WRAPPERS
+    }
 
     // Generic archive wrappers — a ROM of any platform can hide inside one, so they can't be typed
     // by extension. They're only ever a fallback, behind a file that carries this platform's own
@@ -50,6 +39,8 @@ object RomMatcher {
         Platform.WII -> setOf("iso", "wbfs", "rvz", "wad", "gcz")
         Platform.WII_U -> setOf("wud", "wux", "wua")
         Platform.SWITCH -> setOf("nsp", "xci", "nsz", "xcz")
+        // Switch 2 dumps circulate as .nup (NXBrew's "NUP ROM") as well as the Switch containers.
+        Platform.SWITCH_2 -> setOf("nup", "nsp", "xci", "nsz", "xcz")
         Platform.GAME_BOY -> setOf("gb")
         Platform.GAME_BOY_COLOR -> setOf("gbc")
         Platform.GAME_BOY_ADVANCE -> setOf("gba", "srl")
@@ -72,8 +63,12 @@ object RomMatcher {
         Platform.THREEDO -> setOf("iso", "bin", "cue", "chd", "img")
         Platform.PS1 -> setOf("bin", "cue", "img", "pbp", "chd", "iso")
         Platform.PS2 -> setOf("iso", "bin", "cue", "chd", "cso")
+        // Disc images, or PSN packages. Folder (JB) dumps only ever come wrapped in an archive.
+        Platform.PS3 -> setOf("iso", "pkg")
         Platform.PSP -> setOf("iso", "cso", "pbp", "chd")
         Platform.PS_VITA -> setOf("vpk")
+        // Disc images, bare executables, and Xenia's packed .zar.
+        Platform.XBOX_360 -> setOf("iso", "xex", "zar")
     }
 
     // A compressed archive is never larger than the ROM inside it, so if an opaque `.zip`/`.7z`/`.rar`
@@ -104,8 +99,9 @@ object RomMatcher {
             Platform.ATARI_JAGUAR -> 32 * mb
             Platform.NINTENDO_DS -> 1024 * mb
             Platform.NINTENDO_3DS, Platform.GAMECUBE, Platform.WII, Platform.WII_U,
-            Platform.SWITCH, Platform.SATURN, Platform.DREAMCAST, Platform.SEGA_CD, Platform.THREEDO,
-            Platform.PS1, Platform.PS2, Platform.PSP, Platform.PS_VITA -> null
+            Platform.SWITCH, Platform.SWITCH_2, Platform.SATURN, Platform.DREAMCAST, Platform.SEGA_CD,
+            Platform.THREEDO, Platform.PS1, Platform.PS2, Platform.PS3, Platform.PSP, Platform.PS_VITA,
+            Platform.XBOX_360 -> null
         }
     }
 
@@ -132,8 +128,9 @@ object RomMatcher {
     // the game's own words. "Breath of the Wild Logo" leaves "logo", so a 3D print, soundtrack or
     // mod that borrows a game's name is not taken for the game, without keeping a list of such words.
     fun itemNamesGame(itemTitle: String, gameTitle: String): Boolean {
-        val gameWords = normalizeTitle(stripParentheticals(gameTitle)).split(' ').toSet()
-        val itemWords = normalizeTitle(stripParentheticals(itemTitle).replace(VERSION, " "))
+        val game = normalizeTitle(stripParentheticals(gameTitle))
+        val gameWords = game.split(' ').toSet()
+        val itemWords = withoutConsoleNames(normalizeTitle(stripParentheticals(itemTitle).replace(VERSION, " ")), game)
             .split(' ').filter { it.isNotBlank() }
         if (!itemWords.filter { it !in gameWords }.all { isTagWord(it) }) return false
         // What's left is the game's own words; it must still be the whole game, not a fragment.
@@ -156,10 +153,36 @@ object RomMatcher {
     private fun isTagWord(word: String): Boolean =
         word in TAG_WORDS || YEAR.matches(word)
 
+    // Takes console names out of a normalized item title as whole phrases, so their numbers go with
+    // them: "Halo 3 Xbox 360" leaves "halo 3", "Mario Kart World Switch 2" leaves "mario kart world".
+    // A bare number is never a tag on its own, or "Kill It With Fire 2" would pass for the first game.
+    // A console name that is part of the game's own title ("Nintendo Switch Sports") stays.
+    private fun withoutConsoleNames(item: String, game: String): String {
+        var s = " $item "
+        for (phrase in CONSOLE_PHRASES) {
+            if (" $phrase " in " $game ") continue
+            s = s.replace(" $phrase ", " ")
+        }
+        return s.trim()
+    }
+
+    // Every console's name, and the name without its maker ("Switch 2", "PlayStation 3") when that
+    // still has a word in it ("Xbox 360" doesn't shorten to a bare "360"). Longest first.
+    private val CONSOLE_PHRASES: List<String> by lazy {
+        Platform.entries.flatMap { platform ->
+            val words = normalizeTitle(platform.displayName).split(' ')
+            val tail = words.drop(1)
+            listOfNotNull(
+                words.joinToString(" "),
+                tail.joinToString(" ").takeIf { tail.isNotEmpty() && tail.any { w -> w.any(Char::isLetter) } },
+            )
+        }.distinct().sortedByDescending { it.length }
+    }
+
     // Words an item title adds around a game's name that say how it's packaged, not what it is:
     // console names (from Platform), file formats (from ROM_EXTENSIONS) and dump/region vocabulary.
     private val TAG_WORDS: Set<String> by lazy {
-        Platform.entries.flatMap { normalizeTitle(it.displayName).split(' ') }.toSet() +
+        Platform.entries.flatMap { normalizeTitle(it.displayName).split(' ') }.filter { w -> w.any(Char::isLetter) }.toSet() +
             ROM_EXTENSIONS + DUMP_WORDS
     }
     private val DUMP_WORDS = setOf(
