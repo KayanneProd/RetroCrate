@@ -13,6 +13,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.assertIsFocused
@@ -31,6 +32,12 @@ import com.kayanne.retrocrate.feature.detail.GameDetailUiState
 import com.kayanne.retrocrate.feature.detail.GamePage
 import com.kayanne.retrocrate.core.ui.BackButton
 import com.kayanne.retrocrate.feature.library.LibraryContent
+import com.kayanne.retrocrate.feature.settings.SettingsContent
+import com.kayanne.retrocrate.feature.settings.SettingsSection
+import com.kayanne.retrocrate.feature.settings.SettingsValues
+import com.kayanne.retrocrate.feature.settings.SettingsActions
+import com.kayanne.retrocrate.feature.settings.PlatformFolderRow
+import com.kayanne.retrocrate.data.persistence.DebridSettings
 import com.kayanne.retrocrate.feature.search.SearchContent
 import com.kayanne.retrocrate.feature.search.SearchActions
 import com.kayanne.retrocrate.feature.search.SearchUiState
@@ -437,5 +444,53 @@ class ScreenRenderTest {
         compose.onRoot().captureRoboImage("build/outputs/roborazzi/search-results.png")
         settle()
         compose.onRoot().captureRoboImage("build/outputs/roborazzi/search-results.png")
+    }
+
+    @Composable
+    private fun SettingsFrame(section: SettingsSection) {
+        val inputMode = LocalInputModeManager.current
+        LaunchedEffect(Unit) { inputMode.requestInputMode(InputMode.Keyboard) }
+        val folders = listOf(Platform.NES, Platform.SNES, Platform.N64, Platform.GAMECUBE, Platform.GAME_BOY_ADVANCE, Platform.GENESIS, Platform.PS1, Platform.PS2)
+            .map { p ->
+                val set = p in setOf(Platform.SNES, Platform.N64, Platform.PS1)
+                PlatformFolderRow(p, if (set) "content://x/tree/primary%3AROMs%2F${p.name.lowercase()}" else null)
+            }
+        RetroCrateTheme {
+            Box(Modifier.fillMaxSize().background(CrateColors.Bg)) {
+                SettingsContent(
+                    section = section, onSection = {},
+                    values = SettingsValues(folders, uiSounds = true, scrollHaptics = false, debrid = DebridSettings(realDebridApiKey = "ABCD1234EF56"), version = "2.0.1"),
+                    actions = SettingsActions(), contentPadding = PaddingValues(top = 56.dp),
+                )
+                CrateTopBar(current = TopLevelDestination.SETTINGS, onNavigate = {}, onOpenDownloads = {}, modifier = Modifier.align(Alignment.TopStart))
+                ControllerHints(
+                    hints = listOf(Hint("A", "Select"), Hint("Y", "Search"), Hint("L1", "Prev tab"), Hint("R1", "Next tab")),
+                    modifier = Modifier.align(Alignment.BottomCenter),
+                )
+            }
+        }
+    }
+
+    private fun renderSettings(section: SettingsSection, name: String, focus: () -> Unit) {
+        compose.setContent { SettingsFrame(section) }
+        settle()
+        focus()
+        settle()
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/$name.png")
+    }
+
+    @Test
+    fun settingsFolders() = renderSettings(SettingsSection.FOLDERS, "settings") {
+        compose.onAllNodesWithText("Change")[0].requestFocus()
+    }
+
+    @Test
+    fun settingsInterface() = renderSettings(SettingsSection.INTERFACE, "settings-interface") {
+        compose.onNodeWithText("Navigation sounds").requestFocus()
+    }
+
+    @Test
+    fun settingsDebrid() = renderSettings(SettingsSection.DEBRID, "settings-debrid") {
+        compose.onNodeWithContentDescription("Premiumize API key").requestFocus()
     }
 }
