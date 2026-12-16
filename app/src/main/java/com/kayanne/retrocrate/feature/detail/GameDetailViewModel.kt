@@ -62,6 +62,7 @@ class GameDetailViewModel(
                 downloadState = downloadState,
                 screenshots = screenshotsFor(game),
                 trailerUrl = trailerUrlFor(game),
+                sourceNames = availableSources(game).map { it.first },
             )
             status is LoadStatus.Loading -> GameDetailUiState.Loading
             status is LoadStatus.Error -> GameDetailUiState.Error(status.message)
@@ -294,6 +295,8 @@ sealed interface GameDetailUiState {
         val downloadState: DownloadState = DownloadState.NotStarted,
         val screenshots: List<String> = emptyList(),
         val trailerUrl: String = "",
+        // Where Install will look, in Auto's order — shown so it's clear before you press it.
+        val sourceNames: List<String> = emptyList(),
     ) : GameDetailUiState
     data class NotFound(val gameId: String) : GameDetailUiState
     data class Error(val message: String) : GameDetailUiState

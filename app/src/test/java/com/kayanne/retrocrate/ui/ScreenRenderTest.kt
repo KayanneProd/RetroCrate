@@ -26,6 +26,13 @@ import com.kayanne.retrocrate.core.ui.Hint
 import com.kayanne.retrocrate.domain.model.Game
 import com.kayanne.retrocrate.domain.model.Platform
 import com.kayanne.retrocrate.feature.home.HeroSpotlight
+import com.kayanne.retrocrate.feature.detail.GameDetailUiState
+import com.kayanne.retrocrate.feature.detail.GamePage
+import com.kayanne.retrocrate.feature.detail.BackButton
+import com.kayanne.retrocrate.domain.model.DownloadState
+import com.kayanne.retrocrate.domain.model.Source
+import androidx.compose.foundation.background
+import com.kayanne.retrocrate.core.designsystem.CrateColors
 import com.kayanne.retrocrate.navigation.CrateTopBar
 import com.kayanne.retrocrate.navigation.TopLevelDestination
 import java.io.File
@@ -160,4 +167,56 @@ class ScreenRenderTest {
         settle()
         compose.onRoot().captureRoboImage("build/outputs/roborazzi/home.png")
     }
+
+    @Composable
+    private fun GameFrame(download: DownloadState) {
+        val inputMode = LocalInputModeManager.current
+        LaunchedEffect(Unit) { inputMode.requestInputMode(InputMode.Keyboard) }
+        val metroid = Game(
+            id = "smetroid", title = "Super Metroid", platform = Platform.SNES, releaseYear = 1994,
+            genres = listOf("Action", "Exploration"), developer = "Nintendo R&D1", publisher = "Nintendo",
+            description = "Samus returns to Zebes to recover the last Metroid. A dark, wordless descent " +
+                "through a planet that slowly opens up as you find new abilities — the game that " +
+                "defined a genre.",
+            boxArtUrl = art("smetroid"),
+            sources = listOf(Source("v", "Vimm's Lair", "USA", 3_145_728, "")),
+        )
+        RetroCrateTheme {
+            Box(Modifier.fillMaxSize().background(CrateColors.Bg)) {
+                GamePage(
+                    state = GameDetailUiState.Loaded(
+                        game = metroid,
+                        downloadState = download,
+                        screenshots = listOfNotNull(art("smetroid", "Titles"), art("smetroid", "Snaps")),
+                        trailerUrl = "https://example.invalid",
+                        sourceNames = listOf("Vimm's Lair", "Internet Archive"),
+                    ),
+                    isWishlisted = false,
+                    onInstall = {}, onStop = {}, onToggleWishlist = {}, onOpenDownloads = {},
+                    onOpenUrl = {}, onScreenshotClick = {},
+                )
+                BackButton(onBack = {}, modifier = Modifier.align(Alignment.TopStart))
+                ControllerHints(
+                    hints = listOf(Hint("A", "Select"), Hint("X", "Wishlist"), Hint("B", "Back")),
+                    modifier = Modifier.align(Alignment.BottomCenter),
+                )
+            }
+        }
+    }
+
+    private fun renderGame(download: DownloadState, name: String, focus: String) {
+        compose.setContent { GameFrame(download) }
+        settle()
+        compose.onNodeWithText(focus).requestFocus()
+        settle()
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/$name.png")
+        settle()
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/$name.png")
+    }
+
+    @Test
+    fun game() = renderGame(DownloadState.NotStarted, "game", "Install")
+
+    @Test
+    fun gameDownloading() = renderGame(DownloadState.InProgress(2_202_009, 3_145_728), "game-downloading", "Watch trailer")
 }
