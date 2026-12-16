@@ -94,7 +94,7 @@ private fun WishlistContent(uiState: LibraryUiState, onOpenGame: (String) -> Uni
         modifier = Modifier.fillMaxSize(),
     ) {
         gridItems(items = uiState.wishlist, key = { it.id }) { game ->
-            GameCapsule(game = game, onClick = { onOpenGame(game.id) })
+            GameCapsule(game = game, onClick = { onOpenGame(game.id) }, fillWidth = true)
         }
     }
 }

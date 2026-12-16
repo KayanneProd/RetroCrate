@@ -1,37 +1,34 @@
 package com.kayanne.retrocrate.core.designsystem
 
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 
-// Steam Big Picture / Deck palette. Dark only. See LLM-CONTEXT.md §7 for rationale.
+// "Crate" palette — DESIGN.md §2. Dark only, tuned for the AYN Thor's AMOLED panel.
+// Contrast figures are WCAG ratios against CrateBg; keep them true when changing values.
+object CrateColors {
+    // Surfaces (near-black, not #000, to avoid OLED smearing while scrolling)
+    val Bg = Color(0xFF0A0C10)
+    val Surface = Color(0xFF12161D)
+    val SurfaceRaised = Color(0xFF1A1F28)
+    val SurfaceHigh = Color(0xFF242B36)
+    val Outline = Color(0xFF2C3440)
 
-// Surfaces
-val SteamBackground = Color(0xFF16181F)        // Deck very-dark base
-val SteamSurface = Color(0xFF1B2838)            // Classic Steam navy
-val SteamSurfaceContainer = Color(0xFF243447)   // One step elevated
-val SteamSurfaceContainerHigh = Color(0xFF2A3F5F) // Sheets, dialogs
-val SteamOutline = Color(0xFF3F4A5F)            // Card borders, dividers
-val SteamOutlineVariant = Color(0xFF2A3242)     // Subtle dividers
+    // Text
+    val Text = Color(0xFFEEF2F6)          // 17.4:1
+    val TextSecondary = Color(0xFFA3ADBA) // 8.6:1
+    val TextTertiary = Color(0xFF738091)  // 4.9:1 — bg/surface only, never raised surfaces
 
-// Brand accents
-val SteamCyan = Color(0xFF66C0F4)               // Signature accent: selection, links, focus
-val SteamCyanContainer = Color(0xFF1A4D5E)      // Chips, selected states
-val SteamCyanOn = Color(0xFF001F2A)             // Text on cyan
-val SteamCyanOnContainer = Color(0xFFC8E7F5)    // Text on cyan container
+    // Accents
+    val Focus = Color(0xFF66C0F4)         // focus ring, selection, links
+    val FocusContainer = Color(0xFF173A4F)
+    val GoLight = Color(0xFFA4E400)       // the Install gradient. Nothing else is green.
+    val GoDark = Color(0xFF5BA300)
+    val OnGo = Color(0xFF0B1400)          // 12.3:1 on GoLight, 6.0:1 on GoDark
+    val Gold = Color(0xFFFFC83D)          // featured, verified
+    val Wish = Color(0xFFFF7A9A)          // wishlist heart
+    val Danger = Color(0xFFFF5A5F)
+    val DangerContainer = Color(0xFF4A1518)
 
-val SteamInstallGreen = Color(0xFFA4D007)       // Download / Install CTA
-val SteamInstallGreenOn = Color(0xFF1A2400)
-val SteamInstallGreenContainer = Color(0xFF3A4B00)
-val SteamInstallGreenOnContainer = Color(0xFFD4E97A)
-
-val SteamGold = Color(0xFFFFC83D)               // Featured / premium / rare
-val SteamGoldOn = Color(0xFF3A2800)
-
-// Text / on-surface
-val SteamOnSurface = Color(0xFFE8EEF4)          // Primary text — 11.8:1 on SteamSurface (AAA)
-val SteamOnSurfaceVariant = Color(0xFF9BA8B5)   // Secondary text, labels
-
-// Status
-val SteamError = Color(0xFFE5484D)
-val SteamErrorContainer = Color(0xFF5A1A1C)
-val SteamErrorOn = Color(0xFFFFFFFF)
-val SteamErrorOnContainer = Color(0xFFFFD4D6)
+    val Go: Brush = Brush.verticalGradient(listOf(GoLight, GoDark))
+    val GoHorizontal: Brush = Brush.horizontalGradient(listOf(GoDark, GoLight))
+}

@@ -39,6 +39,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.kayanne.retrocrate.core.designsystem.Spacing
+import com.kayanne.retrocrate.core.designsystem.style
 import com.kayanne.retrocrate.domain.model.Platform
 import kotlin.math.absoluteValue
 
@@ -55,9 +56,10 @@ fun CategoryCard(
     Card(
         onClick = onClick,
         modifier = modifier
-            .width(150.dp)
-            .height(84.dp),
-        shape = RoundedCornerShape(12.dp),
+            .crateFocus(shape = RoundedCornerShape(10.dp), glow = accent)
+            .width(168.dp)
+            .height(88.dp),
+        shape = RoundedCornerShape(10.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
     ) {
         Box(
@@ -91,13 +93,14 @@ fun CategoryCard(
     }
 }
 
-// Icon + accent lookups. Accents are picked from a small palette that sits well on the Steam navy
-// surfaces; the choice is stable per name (hash-indexed) so a genre always gets the same colour.
+// Icon + accent lookups. Platforms use their own accent (PlatformStyle); genres pick from a small
+// palette, stable per name (hash-indexed) so a genre always gets the same colour. No green: it's
+// reserved for Install (DESIGN.md §2).
 object CategoryVisuals {
 
     private val accents = listOf(
-        Color(0xFF66C0F4), // Steam cyan
-        Color(0xFFA4D007), // install green
+        Color(0xFF66C0F4), // cyan
+        Color(0xFFFF7AB6), // pink
         Color(0xFFFFC83D), // gold
         Color(0xFF7FD1C4), // teal
         Color(0xFFB39DFF), // violet
@@ -106,7 +109,9 @@ object CategoryVisuals {
         Color(0xFFFFB74D), // amber
     )
 
-    fun accentFor(key: String): Color = accents[(key.hashCode().absoluteValue) % accents.size]
+    fun accentFor(key: String): Color =
+        runCatching { Platform.valueOf(key).style.accent }.getOrNull()
+            ?: accents[(key.hashCode().absoluteValue) % accents.size]
 
     fun genreIcon(genre: String): ImageVector = when (genre.lowercase()) {
         "action" -> Icons.Filled.Bolt

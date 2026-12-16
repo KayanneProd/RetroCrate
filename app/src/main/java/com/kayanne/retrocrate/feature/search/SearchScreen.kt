@@ -328,7 +328,7 @@ private fun ResultsGrid(
                 }
             }
             items(items = games, key = { it.id }) { game ->
-                GameCapsule(game = game, onClick = { onOpenGame(game.id) })
+                GameCapsule(game = game, onClick = { onOpenGame(game.id) }, fillWidth = true)
             }
         } else if (collections.isEmpty()) {
             item(span = { GridItemSpan(maxLineSpan) }, key = "empty-local") {
@@ -351,7 +351,7 @@ private fun ResultsGrid(
                     SectionLabel("From sources")
                 }
                 items(items = liveResults, key = { "live:${it.id}" }) { game ->
-                    GameCapsule(game = game, onClick = { onOpenGame(game.id) })
+                    GameCapsule(game = game, onClick = { onOpenGame(game.id) }, fillWidth = true)
                 }
             }
         }

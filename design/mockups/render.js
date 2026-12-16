@@ -1,4 +1,4 @@
-// Renders every mockup to PNG at the RP5's native 1920×1080 (960×540 dp at 2×).
+// Renders every mockup to PNG at the AYN Thor main screen's 1920×1080 (960×540 dp at 2×).
 // Usage: node design/mockups/render.js [outDir]
 const { chromium } = require("playwright");
 const fs = require("fs"), path = require("path");

@@ -43,7 +43,12 @@ class GameDetailViewModel(
 ) : ViewModel() {
 
     private val repository = GameCatalogRepository
-    private val gameId: String = savedStateHandle.toRoute<GameDetailRoute>().gameId
+    private val route = savedStateHandle.toRoute<GameDetailRoute>()
+    private val gameId: String = route.gameId
+    private var autoInstallPending = route.install
+
+    /** True once, the first time it's asked, when the screen was opened via an Install button. */
+    fun consumeAutoInstall(): Boolean = autoInstallPending.also { autoInstallPending = false }
 
     val uiState: StateFlow<GameDetailUiState> = combine(
         repository.observeGame(gameId),

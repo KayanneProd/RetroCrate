@@ -115,6 +115,18 @@ fun GameDetailScreen(
         }
     }
 
+    // Install: ask for the platform's folder first if it has none, then open the source picker.
+    val startInstall: (Game) -> Unit = { game ->
+        scope.launch {
+            val storedUri = SettingsStore.folderFor(game.platform)
+            if (storedUri.isNullOrBlank()) folderPicker.launch(null) else viewModel.onDownloadClicked()
+        }
+    }
+    val loadedGame = (uiState as? GameDetailUiState.Loaded)?.game
+    LaunchedEffect(loadedGame?.id) {
+        if (loadedGame != null && viewModel.consumeAutoInstall()) startInstall(loadedGame)
+    }
+
     // Show snackbar when a download finishes successfully.
     LaunchedEffect(uiState) {
         val download = (uiState as? GameDetailUiState.Loaded)?.downloadState
@@ -185,16 +197,7 @@ fun GameDetailScreen(
                         }
                     },
                     onScreenshotClick = { index -> screenshotViewerIndex = index },
-                    onInstallClick = {
-                        scope.launch {
-                            val storedUri = SettingsStore.folderFor(state.game.platform)
-                            if (storedUri.isNullOrBlank()) {
-                                folderPicker.launch(null)
-                            } else {
-                                viewModel.onDownloadClicked()
-                            }
-                        }
-                    },
+                    onInstallClick = { startInstall(state.game) },
                     onStop = viewModel::onCancelDownload,
                 )
             }

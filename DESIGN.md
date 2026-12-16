@@ -6,11 +6,12 @@ lower the bar.
 
 > Mindset: **Apple's Human Interface Guidelines**, built with Material 3 / Compose on Android.
 > Look: **Steam Big Picture / Steam Deck**, made for a handheld held in landscape and driven by a
-> controller (Retroid Pocket 5, 1080p AMOLED).
+> controller. Primary device: **AYN Thor** (main screen 1920×1080 AMOLED; a second, smaller touch
+> screen below). Design for the main screen first; the second screen is a bonus surface, never required.
 > Four pillars, in priority order when they conflict: **Accessibility → Usability → Clarity → Delight.**
 
 **RetroCrate is a store, not a launcher.** It finds and downloads games into the folders your
-launcher (ES-DE, RetroArch, the RP5 front end) already watches. The UI never implies you can play
+launcher (ES-DE, RetroArch, the device front end) already watches. The UI never implies you can play
 from here: no "Play", "Continue", "Jump back in", or playtime. The payoff of a finished download
 is "it's on your device, in the right folder, ready for your launcher."
 
@@ -102,7 +103,7 @@ is "it's on your device, in the right folder, ready for your launcher."
 
 ## 4. Process
 - **Mockups first** for any new screen or major visual change: HTML mockups live in
-  `design/mockups/`, rendered at the RP5's 1920×1080, and are reviewed before the Compose work.
+  `design/mockups/`, rendered at the Thor main screen's 1920×1080, and are reviewed before the Compose work.
 - **Review every UI PR against §1–3**, and say in the PR how it meets each pillar (or why not).
 - **Check it on the device:** D-pad through the whole flow, TalkBack pass, 200% font scale, and
   animations off, before calling a UI change done.

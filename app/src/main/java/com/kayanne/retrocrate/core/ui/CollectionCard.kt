@@ -44,8 +44,9 @@ fun CollectionCard(
     Box(
         modifier = modifier
             .width(width)
-            .aspectRatio(3f / 4f)
-            .clip(RoundedCornerShape(12.dp))
+            .aspectRatio(4f / 3f)
+            .crateFocus(shape = RoundedCornerShape(10.dp))
+            .clip(RoundedCornerShape(10.dp))
             .background(MaterialTheme.colorScheme.surfaceContainerHigh)
             .clickable(onClick = onClick),
     ) {

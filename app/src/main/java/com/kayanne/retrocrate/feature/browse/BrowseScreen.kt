@@ -76,7 +76,7 @@ fun BrowseScreen(
                         GameCapsule(
                             game = game,
                             onClick = { onOpenGame(game.id) },
-                            width = 120.dp,
+                            fillWidth = true,
                         )
                     }
                 }

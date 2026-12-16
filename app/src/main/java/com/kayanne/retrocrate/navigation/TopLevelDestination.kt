@@ -37,8 +37,9 @@ data object DownloadsRoute
 @Serializable
 data object CollectionsRoute
 
+// install = open with the source picker already showing (Install pressed on a Home/Library card).
 @Serializable
-data class GameDetailRoute(val gameId: String)
+data class GameDetailRoute(val gameId: String, val install: Boolean = false)
 
 // kind = "genre" | "platform" | "collection" | "new"; value = the genre name, Platform.name,
 // franchise keyword, or the rail title.

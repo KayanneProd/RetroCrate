@@ -6,6 +6,7 @@ import com.kayanne.retrocrate.data.persistence.CatalogStore
 import com.kayanne.retrocrate.data.persistence.DownloadHistoryStore
 import com.kayanne.retrocrate.data.persistence.LibraryStore
 import com.kayanne.retrocrate.data.persistence.RecentSearchesStore
+import com.kayanne.retrocrate.core.ui.UiSounds
 import com.kayanne.retrocrate.data.persistence.SettingsStore
 import com.kayanne.retrocrate.data.repository.GameCatalogRepository
 import com.kayanne.retrocrate.data.source.openvgdb.OpenVgdbSource
@@ -23,6 +24,7 @@ class RetroCrateApp : Application() {
         HttpClient.initialize(this)
         CatalogStore.initialize(this)
         SettingsStore.initialize(this)
+        UiSounds.initialize(this)
         RecentSearchesStore.initialize(this)
         DownloadHistoryStore.initialize(this)
         LibraryStore.initialize(this)

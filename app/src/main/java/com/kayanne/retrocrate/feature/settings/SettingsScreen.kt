@@ -42,6 +42,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.kayanne.retrocrate.core.designsystem.Spacing
 import com.kayanne.retrocrate.data.persistence.CatalogFilters
@@ -99,6 +101,26 @@ fun SettingsScreen(
                     },
                     onClear = { viewModel.onClearPlatformFolder(row.platform) },
                 )
+            }
+            item("interface") {
+                val uiSounds by viewModel.uiSounds.collectAsStateWithLifecycle()
+                Spacer(Modifier.height(Spacing.l))
+                SectionLabel("Interface")
+                Spacer(Modifier.height(Spacing.s))
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    shape = RoundedCornerShape(12.dp),
+                ) {
+                    Column(modifier = Modifier.padding(horizontal = Spacing.m, vertical = Spacing.xs)) {
+                        FilterToggleRow(
+                            title = "Navigation sounds",
+                            subtitle = "Soft clicks when you move, select and go back with the controller. Touch stays silent.",
+                            checked = uiSounds,
+                            onCheckedChange = viewModel::onSetUiSounds,
+                        )
+                    }
+                }
             }
             item("filters") {
                 Spacer(Modifier.height(Spacing.l))
@@ -236,7 +258,7 @@ private fun FilterToggleRow(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 56.dp)
-            .clickable { onCheckedChange(!checked) }
+            .toggleable(value = checked, role = Role.Switch, onValueChange = onCheckedChange)
             .padding(vertical = Spacing.s),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -256,7 +278,7 @@ private fun FilterToggleRow(
         Spacer(Modifier.width(Spacing.m))
         Switch(
             checked = checked,
-            onCheckedChange = onCheckedChange,
+            onCheckedChange = null,
             colors = SwitchDefaults.colors(
                 checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
                 checkedTrackColor = MaterialTheme.colorScheme.primary,

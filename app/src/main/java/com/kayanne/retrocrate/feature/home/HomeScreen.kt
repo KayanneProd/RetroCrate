@@ -4,147 +4,145 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.Button
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.Row
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.kayanne.retrocrate.core.designsystem.Spacing
+import com.kayanne.retrocrate.core.designsystem.CrateColors
+import com.kayanne.retrocrate.core.ui.AmbientBackdrop
 import com.kayanne.retrocrate.core.ui.CategoryCard
 import com.kayanne.retrocrate.core.ui.CategoryVisuals
 import com.kayanne.retrocrate.core.ui.CollectionCard
+import com.kayanne.retrocrate.core.ui.CrateButton
 import com.kayanne.retrocrate.core.ui.GameRail
-import com.kayanne.retrocrate.core.ui.HeroCarousel
 import com.kayanne.retrocrate.core.ui.SectionHeader
 import com.kayanne.retrocrate.data.repository.LoadStatus
 import com.kayanne.retrocrate.data.repository.SwitchSyncState
+import com.kayanne.retrocrate.domain.model.Game
 import com.kayanne.retrocrate.domain.model.GameCollection
 
+/**
+ * Home: a featured spotlight over the game's own screenshot, then shelves to browse. The backdrop
+ * follows whatever you're on — the featured game's screenshot (pixel-crisp), or the focused box on
+ * a shelf (soft blur). RetroCrate is a store, not a launcher: everything here leads to a download.
+ */
 @Composable
 fun HomeScreen(
     contentPadding: PaddingValues,
     onOpenGame: (String) -> Unit,
+    onInstallGame: (String) -> Unit,
     onOpenBrowse: (kind: String, value: String) -> Unit,
     onOpenCollections: () -> Unit,
     viewModel: HomeViewModel = viewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-
-    // Reshuffle the hero each time Home becomes visible (cold start, app foreground, or returning
-    // from a game) so "new + popular" is a fresh set every visit rather than the same games.
+    // New featured set each time Home becomes visible, so the spotlight stays fresh.
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.refresh() }
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(contentPadding),
-    ) {
+    var backdrop by remember { mutableStateOf<Backdrop?>(null) }
+
+    Box(Modifier.fillMaxSize()) {
+        AmbientBackdrop(imageUrl = backdrop?.url, sharp = backdrop?.sharp ?: true)
         when {
-            uiState.status is LoadStatus.Loading && uiState.featured.isEmpty() -> LoadingState()
+            uiState.status is LoadStatus.Loading && uiState.featured.isEmpty() -> LoadingState(contentPadding)
             uiState.status is LoadStatus.Error && uiState.featured.isEmpty() -> ErrorState(
                 message = (uiState.status as LoadStatus.Error).message,
                 onRetry = viewModel::refresh,
             )
             else -> CatalogContent(
                 uiState = uiState,
+                contentPadding = contentPadding,
                 onOpenGame = onOpenGame,
+                onInstallGame = onInstallGame,
                 onOpenBrowse = onOpenBrowse,
                 onOpenCollections = onOpenCollections,
+                onHeroGame = { backdrop = Backdrop(it.screenshots.firstOrNull() ?: it.heroArtUrl, sharp = true).orBox(it) },
+                onShelfGame = { backdrop = Backdrop(it.boxArtUrl, sharp = false) },
             )
         }
     }
 }
 
-@Composable
-private fun LoadingState() {
-    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
-            Spacer(Modifier.height(Spacing.m))
-            Text(
-                text = "Loading catalog…",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-    }
-}
-
-@Composable
-private fun ErrorState(message: String, onRetry: () -> Unit) {
-    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier.padding(Spacing.xl),
-        ) {
-            Text(
-                text = "Couldn't load the catalog",
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-                textAlign = TextAlign.Center,
-            )
-            Spacer(Modifier.height(Spacing.s))
-            Text(
-                text = message,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-            )
-            Spacer(Modifier.height(Spacing.l))
-            Button(onClick = onRetry) { Text("Retry") }
-        }
-    }
+private data class Backdrop(val url: String?, val sharp: Boolean) {
+    fun orBox(game: Game) = if (url != null) this else Backdrop(game.boxArtUrl, sharp = false)
 }
 
 @Composable
 private fun CatalogContent(
     uiState: HomeUiState,
+    contentPadding: PaddingValues,
     onOpenGame: (String) -> Unit,
+    onInstallGame: (String) -> Unit,
     onOpenBrowse: (kind: String, value: String) -> Unit,
     onOpenCollections: () -> Unit,
+    onHeroGame: (Game) -> Unit,
+    onShelfGame: (Game) -> Unit,
 ) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(top = 0.dp, bottom = Spacing.l),
-        verticalArrangement = Arrangement.spacedBy(Spacing.m),
+        contentPadding = PaddingValues(top = contentPadding.calculateTopPadding(), bottom = 56.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        // Always present (even before featured loads) so the carousel fills in place rather than
-        // being prepended later — a keyed LazyColumn would otherwise anchor on the platform row and
-        // push a late-inserted hero off-screen above. HeroCarousel renders nothing when empty.
+        // Always present so the spotlight fills in place rather than being prepended later.
         item("hero") {
-            HeroCarousel(featured = uiState.featured, onGameClick = { onOpenGame(it.id) })
+            HeroSpotlight(
+                featured = uiState.featured,
+                onInstall = { onInstallGame(it.id) },
+                onDetails = { onOpenGame(it.id) },
+                onCurrent = onHeroGame,
+                modifier = Modifier.padding(bottom = 20.dp),
+            )
         }
-        if (uiState.platforms.isNotEmpty()) {
-            item("platform-cards") {
-                CategoryRow(
-                    title = "Browse by Platform",
-                    cards = uiState.platforms.map { platform ->
-                        CategoryCardData(
-                            label = platform.displayName,
-                            icon = CategoryVisuals.platformIcon(platform),
-                            accent = CategoryVisuals.accentFor(platform.name),
-                            onClick = { onOpenBrowse("platform", platform.name) },
-                        )
-                    },
+        if (uiState.switchSync is SwitchSyncState.Updating) {
+            item("updating-notice") { UpdatingNotice() }
+        }
+        if (uiState.newArrivals.isNotEmpty()) {
+            item("new-arrivals") {
+                GameRail(
+                    title = "New arrivals",
+                    subtitle = "Newest releases in the catalog",
+                    games = uiState.newArrivals,
+                    onGameClick = { onOpenGame(it.id) },
+                    onGameFocused = onShelfGame,
+                    onSeeAllClick = { onOpenBrowse("new", "New Arrivals") },
+                )
+            }
+        }
+        if (uiState.popular.isNotEmpty()) {
+            item("popular") {
+                GameRail(
+                    title = "Popular now",
+                    games = uiState.popular,
+                    onGameClick = { onOpenGame(it.id) },
+                    onGameFocused = onShelfGame,
                 )
             }
         }
@@ -157,23 +155,25 @@ private fun CatalogContent(
                 )
             }
         }
-        if (uiState.switchSync is SwitchSyncState.Updating) {
-            item("updating-notice") { UpdatingNotice() }
-        }
-        if (uiState.newArrivals.isNotEmpty()) {
-            item("new-arrivals") {
-                GameRail(
-                    title = "New Arrivals",
-                    games = uiState.newArrivals,
-                    onGameClick = { onOpenGame(it.id) },
-                    onSeeAllClick = { onOpenBrowse("new", "New Arrivals") },
+        if (uiState.platforms.isNotEmpty()) {
+            item("platform-cards") {
+                CategoryRow(
+                    title = "Browse by platform",
+                    cards = uiState.platforms.map { platform ->
+                        CategoryCardData(
+                            label = platform.displayName,
+                            icon = CategoryVisuals.platformIcon(platform),
+                            accent = CategoryVisuals.accentFor(platform.name),
+                            onClick = { onOpenBrowse("platform", platform.name) },
+                        )
+                    },
                 )
             }
         }
         if (uiState.genres.isNotEmpty()) {
             item("genre-cards") {
                 CategoryRow(
-                    title = "Browse by Genre",
+                    title = "Browse by genre",
                     cards = uiState.genres.map { genre ->
                         CategoryCardData(
                             label = genre,
@@ -185,37 +185,58 @@ private fun CatalogContent(
                 )
             }
         }
-        if (uiState.popular.isNotEmpty()) {
-            item("popular") {
-                GameRail(title = "Popular Now", games = uiState.popular, onGameClick = { onOpenGame(it.id) })
-            }
-        }
         if (uiState.discover.isNotEmpty()) {
             item("discover") {
-                GameRail(title = "Discover", games = uiState.discover, onGameClick = { onOpenGame(it.id) })
+                GameRail(
+                    title = "Discover",
+                    subtitle = "A random dig through the crate",
+                    games = uiState.discover,
+                    onGameClick = { onOpenGame(it.id) },
+                    onGameFocused = onShelfGame,
+                )
             }
         }
     }
 }
 
-// Shown while the live Switch library is downloading for the first time, so "New Arrivals" briefly
-// running on the bundled classics reads as "still loading" rather than "this is wrong".
+@Composable
+private fun LoadingState(contentPadding: PaddingValues) {
+    Box(Modifier.fillMaxSize().padding(contentPadding), contentAlignment = Alignment.Center) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            CircularProgressIndicator(color = CrateColors.Focus)
+            Spacer(Modifier.height(12.dp))
+            Text("Opening the crate…", style = MaterialTheme.typography.bodyMedium, color = CrateColors.TextSecondary)
+        }
+    }
+}
+
+@Composable
+private fun ErrorState(message: String, onRetry: () -> Unit) {
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(24.dp)) {
+            Text("Couldn't load the catalog", style = MaterialTheme.typography.titleLarge, color = CrateColors.Text, textAlign = TextAlign.Center)
+            Spacer(Modifier.height(8.dp))
+            Text(message, style = MaterialTheme.typography.bodyMedium, color = CrateColors.TextSecondary, textAlign = TextAlign.Center)
+            Spacer(Modifier.height(20.dp))
+            CrateButton(text = "Try again", icon = Icons.Rounded.Refresh, onClick = onRetry)
+        }
+    }
+}
+
+// Shown while the live Switch library downloads for the first time, so a thin "New arrivals"
+// reads as "still loading" rather than "this is wrong".
 @Composable
 private fun UpdatingNotice() {
     Row(
-        modifier = Modifier.padding(horizontal = Spacing.l),
+        modifier = Modifier.padding(horizontal = 40.dp).semantics { liveRegion = LiveRegionMode.Polite },
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        CircularProgressIndicator(
-            strokeWidth = 2.dp,
-            color = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.size(16.dp),
-        )
+        CircularProgressIndicator(strokeWidth = 2.dp, color = CrateColors.Focus, modifier = Modifier.size(16.dp))
         Text(
-            text = "Updating game library…",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(start = Spacing.s),
+            "Updating the Switch catalog…",
+            style = MaterialTheme.typography.bodySmall,
+            color = CrateColors.TextSecondary,
+            modifier = Modifier.padding(start = 8.dp),
         )
     }
 }
@@ -223,7 +244,7 @@ private fun UpdatingNotice() {
 private data class CategoryCardData(
     val label: String,
     val icon: ImageVector,
-    val accent: androidx.compose.ui.graphics.Color,
+    val accent: Color,
     val onClick: () -> Unit,
 )
 
@@ -234,16 +255,13 @@ private fun CollectionRail(
     onSeeAll: () -> Unit,
 ) {
     Column {
-        SectionHeader(title = "Collections", onSeeAllClick = onSeeAll)
+        SectionHeader(title = "Collections", subtitle = "Series and franchises", onSeeAllClick = onSeeAll)
         LazyRow(
-            contentPadding = PaddingValues(horizontal = Spacing.l),
-            horizontalArrangement = Arrangement.spacedBy(Spacing.m),
+            contentPadding = PaddingValues(start = 40.dp, end = 40.dp, top = 12.dp, bottom = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             items(collections, key = { it.id }) { collection ->
-                CollectionCard(
-                    collection = collection,
-                    onClick = { onOpenCollection(collection.id) },
-                )
+                CollectionCard(collection = collection, onClick = { onOpenCollection(collection.id) }, width = 200.dp)
             }
         }
     }
@@ -254,16 +272,11 @@ private fun CategoryRow(title: String, cards: List<CategoryCardData>) {
     Column {
         SectionHeader(title = title)
         LazyRow(
-            contentPadding = PaddingValues(horizontal = Spacing.l),
-            horizontalArrangement = Arrangement.spacedBy(Spacing.m),
+            contentPadding = PaddingValues(start = 40.dp, end = 40.dp, top = 12.dp, bottom = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             items(cards, key = { it.label }) { card ->
-                CategoryCard(
-                    label = card.label,
-                    icon = card.icon,
-                    accent = card.accent,
-                    onClick = card.onClick,
-                )
+                CategoryCard(label = card.label, icon = card.icon, accent = card.accent, onClick = card.onClick)
             }
         }
     }

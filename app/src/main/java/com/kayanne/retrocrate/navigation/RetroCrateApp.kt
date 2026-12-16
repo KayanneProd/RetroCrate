@@ -1,42 +1,80 @@
 package com.kayanne.retrocrate.navigation
 
+import android.view.KeyEvent as AndroidKeyEvent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Download
-import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.nativeKeyCode
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavDestination
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavDestination.Companion.hierarchy
+import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
-import com.kayanne.retrocrate.core.designsystem.Spacing
+import com.kayanne.retrocrate.core.designsystem.CrateColors
+import com.kayanne.retrocrate.core.ui.ButtonGlyph
+import com.kayanne.retrocrate.core.ui.ControllerHints
+import com.kayanne.retrocrate.core.ui.Hint
+import com.kayanne.retrocrate.core.ui.UiSounds
+import com.kayanne.retrocrate.core.ui.crateFocus
+import com.kayanne.retrocrate.data.download.DownloadCoordinator
+import com.kayanne.retrocrate.data.repository.GameCatalogRepository
+import com.kayanne.retrocrate.domain.model.DownloadState
 import com.kayanne.retrocrate.feature.browse.BrowseScreen
 import com.kayanne.retrocrate.feature.collections.CollectionsScreen
 import com.kayanne.retrocrate.feature.detail.GameDetailScreen
@@ -46,30 +84,54 @@ import com.kayanne.retrocrate.feature.library.LibraryScreen
 import com.kayanne.retrocrate.feature.search.SearchScreen
 import com.kayanne.retrocrate.feature.settings.SettingsScreen
 
+private val TopBarHeight = 56.dp
+
 @Composable
 fun RetroCrateApp() {
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentDestination = backStackEntry?.destination
+    val topLevel = currentDestination.topLevel()
 
-    Scaffold(
-        modifier = Modifier.fillMaxSize(),
-        topBar = {
-            if (currentDestination.isTopLevel()) {
-                RetroCrateTopTabs(
-                    currentDestination = currentDestination,
-                    onNavigate = { destination ->
-                        navController.navigate(destination.route) {
-                            popUpTo(navController.graph.startDestinationId) { saveState = true }
-                            launchSingleTop = true
-                            restoreState = true
-                        }
-                    },
-                    onOpenDownloads = { navController.navigate(DownloadsRoute) },
-                )
-            }
-        },
-    ) { padding ->
+    // Top-level screens draw under the (translucent) top bar so the backdrop runs edge to edge;
+    // this padding tells them where their content starts.
+    val statusTop = WindowInsets.systemBars.asPaddingValues().calculateTopPadding()
+    val contentPadding = PaddingValues(top = statusTop + TopBarHeight)
+
+    DownloadChimes()
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(CrateColors.Bg)
+            .onPreviewKeyEvent { event ->
+                if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                val code = event.key.nativeKeyCode
+                val firstPress = event.nativeKeyEvent.repeatCount == 0
+                // Navigation sounds — observe only, never consume.
+                when (code) {
+                    AndroidKeyEvent.KEYCODE_DPAD_UP, AndroidKeyEvent.KEYCODE_DPAD_DOWN,
+                    AndroidKeyEvent.KEYCODE_DPAD_LEFT, AndroidKeyEvent.KEYCODE_DPAD_RIGHT,
+                    -> UiSounds.onNavigate()
+                    AndroidKeyEvent.KEYCODE_BUTTON_A, AndroidKeyEvent.KEYCODE_DPAD_CENTER, AndroidKeyEvent.KEYCODE_ENTER,
+                    -> if (firstPress) UiSounds.play(UiSounds.Sound.Select)
+                    AndroidKeyEvent.KEYCODE_BUTTON_B, AndroidKeyEvent.KEYCODE_BACK,
+                    -> if (firstPress) UiSounds.play(UiSounds.Sound.Back)
+                }
+                // Shoulder buttons switch tabs; Y jumps to Search — DESIGN.md §1 Usability.
+                if (topLevel == null || !firstPress) return@onPreviewKeyEvent false
+                val tabs = TopLevelDestination.entries
+                val target = when (code) {
+                    AndroidKeyEvent.KEYCODE_BUTTON_L1 -> tabs[(topLevel.ordinal - 1 + tabs.size) % tabs.size]
+                    AndroidKeyEvent.KEYCODE_BUTTON_R1 -> tabs[(topLevel.ordinal + 1) % tabs.size]
+                    AndroidKeyEvent.KEYCODE_BUTTON_Y -> TopLevelDestination.SEARCH
+                    else -> return@onPreviewKeyEvent false
+                }
+                UiSounds.play(UiSounds.Sound.Tab)
+                navController.navigateTopLevel(target)
+                true
+            },
+    ) {
         NavHost(
             navController = navController,
             startDestination = HomeRoute,
@@ -77,8 +139,9 @@ fun RetroCrateApp() {
         ) {
             composable<HomeRoute> {
                 HomeScreen(
-                    contentPadding = padding,
+                    contentPadding = contentPadding,
                     onOpenGame = { gameId -> navController.navigate(GameDetailRoute(gameId)) },
+                    onInstallGame = { gameId -> navController.navigate(GameDetailRoute(gameId, install = true)) },
                     onOpenBrowse = { kind, value -> navController.navigate(BrowseRoute(kind, value)) },
                     onOpenCollections = { navController.navigate(CollectionsRoute) },
                 )
@@ -97,19 +160,19 @@ fun RetroCrateApp() {
             }
             composable<LibraryRoute> {
                 LibraryScreen(
-                    contentPadding = padding,
+                    contentPadding = contentPadding,
                     onOpenGame = { gameId -> navController.navigate(GameDetailRoute(gameId)) },
                 )
             }
             composable<SearchRoute> {
                 SearchScreen(
-                    contentPadding = padding,
+                    contentPadding = contentPadding,
                     onOpenGame = { gameId -> navController.navigate(GameDetailRoute(gameId)) },
                     onOpenCollection = { keyword -> navController.navigate(BrowseRoute("collection", keyword)) },
                 )
             }
             composable<SettingsRoute> {
-                SettingsScreen(contentPadding = padding)
+                SettingsScreen(contentPadding = contentPadding)
             }
             composable<DownloadsRoute> {
                 DownloadsScreen(onBack = { navController.popBackStack() })
@@ -121,95 +184,214 @@ fun RetroCrateApp() {
                 )
             }
         }
-    }
-}
 
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun RetroCrateTopTabs(
-    currentDestination: NavDestination?,
-    onNavigate: (TopLevelDestination) -> Unit,
-    onOpenDownloads: () -> Unit,
-) {
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        color = MaterialTheme.colorScheme.surface,
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .windowInsetsPadding(TopAppBarDefaults.windowInsets)
-                .height(48.dp)
-                .padding(horizontal = Spacing.l),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = "RETROCRATE",
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.primary,
-                fontWeight = FontWeight.Bold,
+        if (topLevel != null) {
+            CrateTopBar(
+                current = topLevel,
+                onNavigate = { navController.navigateTopLevel(it) },
+                onOpenDownloads = { navController.navigate(DownloadsRoute) },
+                modifier = Modifier.align(Alignment.TopStart),
             )
-            Spacer(Modifier.width(Spacing.xl))
-            TopLevelDestination.entries.forEach { destination ->
-                val selected = currentDestination
-                    ?.hierarchy
-                    ?.any { it.hasRoute(destination.route::class) } == true
-                TopTab(
-                    label = destination.label.uppercase(),
-                    selected = selected,
-                    onClick = { onNavigate(destination) },
-                )
-                Spacer(Modifier.width(Spacing.s))
-            }
-            Spacer(Modifier.weight(1f))
-            IconButton(onClick = onOpenDownloads) {
-                Icon(
-                    imageVector = Icons.Outlined.Download,
-                    contentDescription = "Downloads",
-                    tint = MaterialTheme.colorScheme.onSurface,
-                )
-            }
+            ControllerHints(
+                hints = listOf(Hint("A", "Select"), Hint("Y", "Search"), Hint("L1", "Prev tab"), Hint("R1", "Next tab")),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .windowInsetsPadding(WindowInsets.navigationBars),
+            )
         }
     }
 }
 
+/** The payoff moment: a chime when a download lands on the device, a low tone when one fails. */
 @Composable
-private fun TopTab(
-    label: String,
-    selected: Boolean,
-    onClick: () -> Unit,
-) {
-    val color = if (selected) {
-        MaterialTheme.colorScheme.primary
-    } else {
-        MaterialTheme.colorScheme.onSurfaceVariant
+private fun DownloadChimes() {
+    LaunchedEffect(Unit) {
+        var previous = DownloadCoordinator.downloads.value
+        DownloadCoordinator.downloads.collect { now ->
+            now.forEach { (id, state) ->
+                val before = previous[id]
+                if (state is DownloadState.Completed && before !is DownloadState.Completed && before != null) {
+                    UiSounds.play(UiSounds.Sound.Complete)
+                } else if (state is DownloadState.Failed && before !is DownloadState.Failed && before != null) {
+                    UiSounds.play(UiSounds.Sound.Error)
+                }
+            }
+            previous = now
+        }
     }
-    Column(
-        modifier = Modifier
-            .clickable(onClick = onClick)
-            .padding(horizontal = Spacing.s, vertical = 6.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
+}
+
+private fun NavHostController.navigateTopLevel(destination: TopLevelDestination) {
+    navigate(destination.route) {
+        popUpTo(graph.startDestinationId) { saveState = true }
+        launchSingleTop = true
+        restoreState = true
+    }
+}
+
+@Composable
+private fun CrateTopBar(
+    current: TopLevelDestination,
+    onNavigate: (TopLevelDestination) -> Unit,
+    onOpenDownloads: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .background(Brush.verticalGradient(listOf(CrateColors.Bg.copy(alpha = 0.92f), CrateColors.Bg.copy(alpha = 0f))))
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
+            .height(TopBarHeight)
+            .padding(horizontal = 24.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelLarge,
-            color = color,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-        )
-        Spacer(Modifier.height(3.dp))
+        Wordmark()
+        Spacer(Modifier.width(24.dp))
+        ButtonGlyph("L1")
+        Row(Modifier.selectableGroup().padding(horizontal = 6.dp)) {
+            TopLevelDestination.entries.forEach { destination ->
+                TopTab(destination.label, selected = destination == current, onClick = { onNavigate(destination) })
+            }
+        }
+        ButtonGlyph("R1")
+        Spacer(Modifier.weight(1f))
+        DownloadPill(onClick = onOpenDownloads)
+    }
+}
+
+@Composable
+private fun Wordmark() {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        // The crate mark: a lidded box in the focus color. Decorative — the wordmark is read instead.
         Box(
-            modifier = Modifier
-                .height(2.dp)
-                .width(24.dp)
-                .background(
-                    color = if (selected) MaterialTheme.colorScheme.primary else androidx.compose.ui.graphics.Color.Transparent,
-                    shape = RoundedCornerShape(1.dp),
-                ),
+            Modifier
+                .size(width = 22.dp, height = 18.dp)
+                .drawBehind {
+                    val r = CornerRadius(3.dp.toPx())
+                    drawRoundRect(CrateColors.Focus, cornerRadius = r)
+                    drawRoundRect(CrateColors.Text.copy(alpha = 0.55f), size = Size(size.width, size.height * 0.33f), cornerRadius = r)
+                    drawRoundRect(
+                        CrateColors.Bg,
+                        topLeft = Offset(size.width * 0.33f, size.height * 0.52f),
+                        size = Size(size.width * 0.34f, size.height * 0.2f),
+                        cornerRadius = CornerRadius(size.height),
+                    )
+                },
+        )
+        Text(
+            "RETROCRATE",
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 1.6.sp,
+            color = CrateColors.Text,
         )
     }
 }
 
-private fun NavDestination?.isTopLevel(): Boolean {
-    if (this == null) return false
-    return TopLevelDestination.entries.any { this.hierarchy.any { dest -> dest.hasRoute(it.route::class) } }
+@Composable
+private fun TopTab(label: String, selected: Boolean, onClick: () -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
+    Box(
+        modifier = Modifier
+            .height(48.dp)
+            .crateFocus(shape = RoundedCornerShape(12.dp), interactionSource = interaction, scaleOnFocus = 1.04f)
+            .clip(RoundedCornerShape(12.dp))
+            .selectable(selected = selected, interactionSource = interaction, indication = null, role = Role.Tab, onClick = onClick)
+            .padding(horizontal = 14.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            label,
+            style = MaterialTheme.typography.titleSmall,
+            color = if (selected) CrateColors.Text else CrateColors.TextSecondary,
+        )
+        if (selected) {
+            Box(
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 7.dp)
+                    .fillMaxWidth()
+                    .height(3.dp)
+                    .clip(CircleShape)
+                    .background(CrateColors.Focus),
+            )
+        }
+    }
+}
+
+/**
+ * Live download status that doubles as the way into Downloads. Shows the active game and percent
+ * with a ring; when idle it's a quiet download icon.
+ */
+@Composable
+private fun DownloadPill(onClick: () -> Unit) {
+    val downloads by DownloadCoordinator.downloads.collectAsStateWithLifecycle()
+    val active = downloads.entries.firstOrNull { it.value is DownloadState.InProgress }
+        ?: downloads.entries.firstOrNull { it.value is DownloadState.Preparing }
+        ?: downloads.entries.firstOrNull { it.value is DownloadState.Queued }
+    val queued = downloads.values.count { it is DownloadState.Queued || it is DownloadState.InProgress || it is DownloadState.Preparing }
+    val game by remember(active?.key) {
+        active?.key?.let { GameCatalogRepository.observeGame(it) } ?: kotlinx.coroutines.flow.flowOf(null)
+    }.collectAsStateWithLifecycle(null)
+
+    val progress: Float? = when (val s = active?.value) {
+        is DownloadState.InProgress -> s.bytesTotal?.takeIf { it > 0 }?.let { s.bytesDone.toFloat() / it }
+        is DownloadState.Preparing -> s.progress
+        else -> null
+    }
+    val status = when (active?.value) {
+        is DownloadState.InProgress -> progress?.let { "${(it * 100).toInt()}%" } ?: "Downloading"
+        is DownloadState.Preparing -> "Preparing"
+        is DownloadState.Queued -> "Queued"
+        else -> null
+    }
+    val label = if (active == null) "Downloads" else listOfNotNull(game?.title, status).joinToString(" · ")
+    val interaction = remember { MutableInteractionSource() }
+
+    Row(
+        modifier = Modifier
+            .crateFocus(shape = CircleShape, interactionSource = interaction, scaleOnFocus = 1.04f)
+            .height(40.dp)
+            .clip(CircleShape)
+            .background(CrateColors.SurfaceRaised.copy(alpha = 0.9f))
+            .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = if (active == null) "Downloads" else "Downloads: $label, $queued active" }
+            .padding(start = 10.dp, end = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(9.dp),
+    ) {
+        Box(Modifier.size(22.dp), contentAlignment = Alignment.Center) {
+            if (active != null) {
+                if (progress != null) {
+                    CircularProgressIndicator(
+                        progress = { progress },
+                        color = CrateColors.GoLight,
+                        trackColor = CrateColors.SurfaceHigh,
+                        strokeWidth = 3.dp,
+                        modifier = Modifier.size(20.dp),
+                    )
+                } else {
+                    CircularProgressIndicator(color = CrateColors.GoLight, trackColor = CrateColors.SurfaceHigh, strokeWidth = 3.dp, modifier = Modifier.size(20.dp))
+                }
+            } else {
+                Icon(Icons.Rounded.Download, null, tint = CrateColors.TextSecondary, modifier = Modifier.size(20.dp))
+            }
+        }
+        Text(
+            label,
+            style = MaterialTheme.typography.labelMedium,
+            color = CrateColors.Text,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.width(IntrinsicLabelWidth(label)),
+        )
+    }
+}
+
+// Cap the pill so a long title can't push the tabs; short labels stay snug.
+private fun IntrinsicLabelWidth(label: String) = (label.length * 7.5f).coerceIn(60f, 240f).dp
+
+private fun NavDestination?.topLevel(): TopLevelDestination? {
+    if (this == null) return null
+    return TopLevelDestination.entries.firstOrNull { dest -> hierarchy.any { it.hasRoute(dest.route::class) } }
 }

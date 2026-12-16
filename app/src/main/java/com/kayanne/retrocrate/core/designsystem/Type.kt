@@ -2,98 +2,57 @@ package com.kayanne.retrocrate.core.designsystem
 
 import androidx.compose.material3.Typography
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
+import com.kayanne.retrocrate.R
 
-// Big Picture-leaning scale: titles and body bumped above M3 defaults for cinematic phone feel.
-// Closest free analogue to Steam's proprietary Motiva Sans is FontFamily.SansSerif (Roboto on Android).
+// Barlow (OFL) is the single family — DESIGN.md §2. Semi Condensed for display/titles, regular
+// Barlow for UI and body. Scale: 34 / 26 / 20 / 17 / 15 / 13 / 11 sp.
+val Barlow = FontFamily(
+    Font(R.font.barlow_regular, FontWeight.Normal),
+    Font(R.font.barlow_medium, FontWeight.Medium),
+    Font(R.font.barlow_semibold, FontWeight.SemiBold),
+    Font(R.font.barlow_bold, FontWeight.Bold),
+)
+
+val BarlowDisplay = FontFamily(
+    Font(R.font.barlow_semicondensed_semibold, FontWeight.SemiBold),
+    Font(R.font.barlow_semicondensed_bold, FontWeight.Bold),
+)
+
+private fun display(size: Int, line: Int) = TextStyle(
+    fontFamily = BarlowDisplay,
+    fontWeight = FontWeight.Bold,
+    fontSize = size.sp,
+    lineHeight = line.sp,
+    letterSpacing = (-0.01).em,
+)
+
+private fun ui(size: Number, line: Int, weight: FontWeight, tracking: Double = 0.0) = TextStyle(
+    fontFamily = Barlow,
+    fontWeight = weight,
+    fontSize = size.toFloat().sp,
+    lineHeight = line.sp,
+    letterSpacing = tracking.em,
+)
+
 val Typography = Typography(
-    displayLarge = TextStyle(
-        fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.Normal,
-        fontSize = 57.sp,
-        lineHeight = 64.sp,
-        letterSpacing = (-0.25).sp,
-    ),
-    displayMedium = TextStyle(
-        fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.Normal,
-        fontSize = 45.sp,
-        lineHeight = 52.sp,
-    ),
-    headlineLarge = TextStyle(
-        fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 34.sp,
-        lineHeight = 40.sp,
-    ),
-    headlineMedium = TextStyle(
-        fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 28.sp,
-        lineHeight = 36.sp,
-    ),
-    titleLarge = TextStyle(
-        fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 24.sp,
-        lineHeight = 32.sp,
-    ),
-    titleMedium = TextStyle(
-        fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.Medium,
-        fontSize = 18.sp,
-        lineHeight = 24.sp,
-        letterSpacing = 0.15.sp,
-    ),
-    titleSmall = TextStyle(
-        fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.Medium,
-        fontSize = 15.sp,
-        lineHeight = 20.sp,
-        letterSpacing = 0.1.sp,
-    ),
-    bodyLarge = TextStyle(
-        fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.Normal,
-        fontSize = 17.sp,
-        lineHeight = 24.sp,
-        letterSpacing = 0.15.sp,
-    ),
-    bodyMedium = TextStyle(
-        fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.Normal,
-        fontSize = 15.sp,
-        lineHeight = 22.sp,
-        letterSpacing = 0.25.sp,
-    ),
-    bodySmall = TextStyle(
-        fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.Normal,
-        fontSize = 13.sp,
-        lineHeight = 18.sp,
-        letterSpacing = 0.4.sp,
-    ),
-    labelLarge = TextStyle(
-        fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 14.sp,
-        lineHeight = 20.sp,
-        letterSpacing = 0.1.sp,
-    ),
-    labelMedium = TextStyle(
-        fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.Medium,
-        fontSize = 12.sp,
-        lineHeight = 16.sp,
-        letterSpacing = 0.5.sp,
-    ),
-    labelSmall = TextStyle(
-        fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.Medium,
-        fontSize = 11.sp,
-        lineHeight = 16.sp,
-        letterSpacing = 0.5.sp,
-    ),
+    displayLarge = display(48, 52),
+    displayMedium = display(40, 44),
+    displaySmall = display(34, 38),
+    headlineLarge = display(34, 38),
+    headlineMedium = display(26, 30),
+    headlineSmall = display(22, 26),
+    titleLarge = ui(20, 26, FontWeight.Bold),
+    titleMedium = ui(17, 22, FontWeight.Bold),
+    titleSmall = ui(15, 20, FontWeight.SemiBold),
+    bodyLarge = ui(17, 24, FontWeight.Normal),
+    bodyMedium = ui(15, 21, FontWeight.Normal),
+    bodySmall = ui(13, 18, FontWeight.Medium),
+    labelLarge = ui(15, 20, FontWeight.Bold),
+    labelMedium = ui(13, 16, FontWeight.SemiBold),
+    labelSmall = ui(11, 14, FontWeight.Bold, tracking = 0.08),
 )

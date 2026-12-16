@@ -38,6 +38,12 @@ class SettingsViewModel : ViewModel() {
         viewModelScope.launch { SettingsStore.setDebridKey(provider, key) }
     }
 
+    val uiSounds = SettingsStore.uiSounds
+
+    fun onSetUiSounds(enabled: Boolean) {
+        viewModelScope.launch { SettingsStore.setUiSounds(enabled) }
+    }
+
     fun onSetEnglishOnly(enabled: Boolean) {
         viewModelScope.launch { SettingsStore.setEnglishOnly(enabled) }
     }
