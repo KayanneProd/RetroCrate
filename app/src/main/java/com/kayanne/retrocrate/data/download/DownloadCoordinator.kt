@@ -1,6 +1,8 @@
 package com.kayanne.retrocrate.data.download
 
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.Uri
 import android.provider.DocumentsContract
 import android.util.Log
@@ -270,7 +272,21 @@ object DownloadCoordinator {
             }
             // Progress tracks raw bytes pulled over the wire (the compressed total for archives).
             val total = body.contentLength().takeIf { it > 0 } ?: resolved.sizeBytes
-            val counting = CountingInputStream(body.byteStream())
+            // If the connection drops (screen off, Wi-Fi blip), pick up at the same byte instead of
+            // failing and making the player start a multi-GB download over.
+            val validator = response.header("ETag")?.takeUnless { it.startsWith("W/") }
+                ?: response.header("Last-Modified")
+            val resuming = ResumingInputStream(
+                initial = body.byteStream(),
+                isCancelled = { game.id in cancelling },
+                waitBeforeRetry = { attempt ->
+                    Log.w(TAG, "Connection lost for ${game.title}; retry $attempt")
+                    waitToReconnect(context, game.id, attempt)
+                },
+                onResumed = { offset -> Log.i(TAG, "Resumed ${game.title} at $offset bytes") },
+                reopen = { offset -> reopenAt(game.id, request, offset, validator) },
+            )
+            val counting = CountingInputStream(resuming)
 
             // Trust the server's real filename for format detection — Vimm's serves larger/disc games
             // as .7z (not the .zip our resolver guesses), and the extension decides the decompressor.
@@ -799,6 +815,43 @@ object DownloadCoordinator {
         if (header.isNullOrBlank()) return null
         val match = Regex("filename\\*?=(?:UTF-8'')?\"?([^\";]+)\"?", RegexOption.IGNORE_CASE).find(header)
         return match?.groupValues?.get(1)?.trim()?.takeIf { it.isNotBlank() }
+    }
+
+    // Waits out a dropped connection: first for the device to be back online (up to 5 min — e.g.
+    // Wi-Fi reconnecting after the screen turns off), then a short backoff before trying again.
+    private fun waitToReconnect(context: Context, gameId: String, attempt: Int) {
+        val connectivity = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        val deadline = System.currentTimeMillis() + 5 * 60_000L
+        while (gameId !in cancelling && System.currentTimeMillis() < deadline) {
+            val caps = connectivity.getNetworkCapabilities(connectivity.activeNetwork)
+            if (caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true) break
+            Thread.sleep(1_000)
+        }
+        val backoff = minOf(2_000L shl (attempt - 1).coerceAtMost(4), 30_000L)
+        val until = System.currentTimeMillis() + backoff
+        while (gameId !in cancelling && System.currentTimeMillis() < until) Thread.sleep(250)
+    }
+
+    // Asks the server for the rest of the file from [offset]. Null when it can't continue from there
+    // (no range support, or the file changed); throws IOException when it's worth trying again.
+    private fun reopenAt(gameId: String, original: Request, offset: Long, validator: String?): InputStream? {
+        val request = original.newBuilder()
+            .header("Range", "bytes=$offset-")
+            .apply { if (validator != null) header("If-Range", validator) }
+            .build()
+        val call = downloadClient.newCall(request)
+        calls[gameId] = call
+        if (gameId in cancelling) call.cancel()
+        val response = call.execute()
+        val start = response.header("Content-Range")
+            ?.let { Regex("bytes (\\d+)-").find(it)?.groupValues?.get(1)?.toLongOrNull() }
+        if (response.code == 206 && start == offset) return response.body.byteStream()
+        response.close()
+        if (response.code == 408 || response.code == 429 || response.code >= 500) {
+            throw IOException("HTTP ${response.code} while resuming")
+        }
+        Log.w(TAG, "Can't resume: HTTP ${response.code}, Content-Range start $start, wanted $offset")
+        return null
     }
 
     // Counts raw bytes read so download progress reflects network transfer even when the stream is
