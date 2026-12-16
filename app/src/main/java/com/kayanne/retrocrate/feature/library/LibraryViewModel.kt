@@ -10,12 +10,14 @@ import com.kayanne.retrocrate.data.persistence.LibraryStore
 import com.kayanne.retrocrate.data.persistence.SettingsStore
 import com.kayanne.retrocrate.data.repository.GameCatalogRepository
 import com.kayanne.retrocrate.domain.model.Game
+import com.kayanne.retrocrate.domain.model.GameCollection
 import com.kayanne.retrocrate.domain.model.Platform
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -25,7 +27,7 @@ class LibraryViewModel : ViewModel() {
     // null until the first folder scan finishes — until then we can't tell a deleted file from an unscanned one.
     private val _files = MutableStateFlow<List<LibraryFile>?>(null)
 
-    val uiState: StateFlow<LibraryUiState> = combine(
+    private val base = combine(
         SettingsStore.platformFolders,
         _files,
         LibraryStore.wishlist,
@@ -33,7 +35,26 @@ class LibraryViewModel : ViewModel() {
         DownloadHistoryStore.history,
     ) { folders, files, wishlistIds, catalog, history ->
         buildState(folders.keys, files, wishlistIds, catalog, history)
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), LibraryUiState())
+    }
+
+    // Saved series: each with how much of it is on the device (by download history).
+    private val savedRows = combine(
+        LibraryStore.savedCollections,
+        GameCatalogRepository.collections,
+        DownloadHistoryStore.history,
+        GameCatalogRepository.filteredCatalog,
+    ) { savedIds, collections, history, _ ->
+        val byId = collections.associateBy { it.id }
+        val owned = history.map { it.gameId }.toSet()
+        savedIds.asReversed().mapNotNull { id ->
+            val collection = byId[id] ?: return@mapNotNull null
+            val members = GameCatalogRepository.collectionMembers(id)
+            SavedCollection(collection, owned = members.count { it.id in owned }, total = members.size)
+        }
+    }.flowOn(Dispatchers.Default)
+
+    val uiState: StateFlow<LibraryUiState> = combine(base, savedRows) { state, saved -> state.copy(collections = saved) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), LibraryUiState())
 
     init {
         viewModelScope.launch { GameCatalogRepository.ensureLoaded() }
@@ -120,7 +141,10 @@ data class LibraryUiState(
     val onDevice: List<OwnedGame> = emptyList(),
     val otherFiles: List<LibraryFile> = emptyList(),
     val scanned: Boolean = false,
+    val collections: List<SavedCollection> = emptyList(),
 )
+
+data class SavedCollection(val collection: GameCollection, val owned: Int, val total: Int)
 
 data class OwnedGame(val game: Game, val addedAt: Long, val filename: String)
 

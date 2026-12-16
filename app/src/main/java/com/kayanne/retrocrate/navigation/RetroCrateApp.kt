@@ -164,6 +164,8 @@ fun RetroCrateApp() {
                     onOpenGame = { gameId -> navController.navigate(GameDetailRoute(gameId)) },
                     onOpenSettings = { navController.navigateTopLevel(TopLevelDestination.SETTINGS) },
                     onOpenHome = { navController.navigateTopLevel(TopLevelDestination.HOME) },
+                    onOpenCollection = { id -> navController.navigate(BrowseRoute("collection", id)) },
+                    onBrowseCollections = { navController.navigate(CollectionsRoute) },
                 )
             }
             composable<SearchRoute> {

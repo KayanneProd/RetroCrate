@@ -31,6 +31,10 @@ import com.kayanne.retrocrate.feature.detail.GameDetailUiState
 import com.kayanne.retrocrate.feature.detail.GamePage
 import com.kayanne.retrocrate.core.ui.BackButton
 import com.kayanne.retrocrate.feature.library.LibraryContent
+import com.kayanne.retrocrate.feature.library.SavedCollection
+import com.kayanne.retrocrate.feature.browse.BrowseContent
+import com.kayanne.retrocrate.feature.browse.BrowseUiState
+import com.kayanne.retrocrate.domain.model.GameCollection
 import com.kayanne.retrocrate.feature.downloads.DownloadsContent
 import com.kayanne.retrocrate.feature.downloads.DownloadsUiState
 import com.kayanne.retrocrate.feature.downloads.DownloadRow
@@ -235,7 +239,7 @@ class ScreenRenderTest {
     fun gameDownloading() = renderGame(DownloadState.InProgress(2_202_009, 3_145_728), "game-downloading", "Watch trailer")
 
     @Composable
-    private fun LibraryFrame() {
+    private fun LibraryFrame(tab: LibraryTab = LibraryTab.ON_DEVICE) {
         val inputMode = LocalInputModeManager.current
         LaunchedEffect(Unit) { inputMode.requestInputMode(InputMode.Keyboard) }
         val owned = listOf(
@@ -256,11 +260,18 @@ class ScreenRenderTest {
             wishlist = listOf(chrono, shelf[2], shelf[5]),
             otherFiles = listOf(LibraryFile("Chrono Trigger (USA) [hack].sfc", Platform.SNES, 4_194_304, "x")),
             scanned = true,
+            collections = listOf(
+                SavedCollection(GameCollection("metroid", "Metroid", 4, listOfNotNull(art("smetroid"), art("fusion"))), owned = 2, total = 4),
+                SavedCollection(GameCollection("mario", "Super Mario", 23, listOfNotNull(art("smw"), art("sm64"))), owned = 2, total = 23),
+                SavedCollection(GameCollection("zelda", "The Legend of Zelda", 14, listOfNotNull(art("alttp"), art("oot"))), owned = 14, total = 14),
+                SavedCollection(GameCollection("castlevania", "Castlevania", 18, listOfNotNull(art("sotn"))), owned = 1, total = 18),
+                SavedCollection(GameCollection("sonic", "Sonic the Hedgehog", 31, listOfNotNull(art("sonic2"))), owned = 1, total = 31),
+            ),
         )
         RetroCrateTheme {
             Box(Modifier.fillMaxSize().background(CrateColors.Bg)) {
                 LibraryContent(
-                    state = state, tab = LibraryTab.ON_DEVICE, onTab = {}, platform = null, onPlatform = {},
+                    state = state, tab = tab, onTab = {}, platform = null, onPlatform = {},
                     sort = LibrarySort.RECENT, onSort = {}, contentPadding = PaddingValues(top = 56.dp),
                     onOpenGame = {}, onOpenFile = {}, onOpenSettings = {}, onOpenHome = {},
                 )
@@ -323,5 +334,45 @@ class ScreenRenderTest {
         compose.onRoot().captureRoboImage("build/outputs/roborazzi/downloads.png")
         settle()
         compose.onRoot().captureRoboImage("build/outputs/roborazzi/downloads.png")
+    }
+
+    @Test
+    fun libraryCollections() {
+        compose.setContent { LibraryFrame(LibraryTab.COLLECTIONS) }
+        settle()
+        compose.onNodeWithText("Metroid").requestFocus()
+        settle()
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/library-collections.png")
+        settle()
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/library-collections.png")
+    }
+
+    @Test
+    fun collection() {
+        val members = listOf(
+            game("smetroid", "Super Metroid", Platform.SNES, 1994, "Action", "Nintendo R&D1"),
+            game("fusion", "Metroid Fusion", Platform.GAME_BOY_ADVANCE, 2002, "Action", "Nintendo R&D1"),
+            Game(id = "zm", title = "Metroid: Zero Mission", platform = Platform.GAME_BOY_ADVANCE, releaseYear = 2004),
+            Game(id = "prime", title = "Metroid Prime", platform = Platform.GAMECUBE, releaseYear = 2002),
+        )
+        compose.setContent {
+            val inputMode = LocalInputModeManager.current
+            LaunchedEffect(Unit) { inputMode.requestInputMode(InputMode.Keyboard) }
+            RetroCrateTheme {
+                BrowseContent(
+                    BrowseUiState(
+                        title = "Metroid", games = members, collectionId = "metroid",
+                        isSaved = true, ownedCount = 2, nextToGet = members[2],
+                    ),
+                    onBack = {}, onOpenGame = {}, onToggleSaved = {},
+                )
+            }
+        }
+        settle()
+        compose.onNodeWithText("Saved to Library").requestFocus()
+        settle()
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/collection.png")
+        settle()
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/collection.png")
     }
 }

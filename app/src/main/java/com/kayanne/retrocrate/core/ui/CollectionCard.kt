@@ -110,3 +110,11 @@ private fun CollageCell(url: String?, modifier: Modifier = Modifier) {
         }
     }
 }
+
+/** Up to a few covers side by side, each cropped to fill: reads as "a series" at any count. */
+@Composable
+internal fun CoverStrip(urls: List<String>, modifier: Modifier = Modifier) {
+    Row(modifier = modifier.background(com.kayanne.retrocrate.core.designsystem.CrateColors.SurfaceRaised)) {
+        urls.forEach { url -> CollageCell(url, Modifier.weight(1f).fillMaxHeight()) }
+    }
+}

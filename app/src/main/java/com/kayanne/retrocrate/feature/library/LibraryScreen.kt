@@ -65,10 +65,15 @@ import com.kayanne.retrocrate.core.ui.AmbientBackdrop
 import com.kayanne.retrocrate.core.ui.CrateButton
 import com.kayanne.retrocrate.core.ui.GameCapsule
 import com.kayanne.retrocrate.core.ui.crateFocus
+import com.kayanne.retrocrate.core.ui.packShelfRows
+import com.kayanne.retrocrate.core.ui.CoverStrip
+import com.kayanne.retrocrate.feature.browse.SeriesProgress
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.focus.onFocusChanged
 import com.kayanne.retrocrate.domain.model.Game
 import com.kayanne.retrocrate.domain.model.Platform
 
-enum class LibraryTab(val label: String) { ON_DEVICE("On device"), WISHLIST("Wishlist") }
+enum class LibraryTab(val label: String) { ON_DEVICE("On device"), WISHLIST("Wishlist"), COLLECTIONS("Collections") }
 enum class LibrarySort(val label: String) { RECENT("Recently added"), TITLE("A–Z") }
 
 private val ShelfHeight = 140.dp
@@ -81,6 +86,8 @@ fun LibraryScreen(
     onOpenGame: (String) -> Unit,
     onOpenSettings: () -> Unit,
     onOpenHome: () -> Unit,
+    onOpenCollection: (String) -> Unit,
+    onBrowseCollections: () -> Unit,
     viewModel: LibraryViewModel = viewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -110,6 +117,8 @@ fun LibraryScreen(
         },
         onOpenSettings = onOpenSettings,
         onOpenHome = onOpenHome,
+        onOpenCollection = onOpenCollection,
+        onBrowseCollections = onBrowseCollections,
     )
 }
 
@@ -128,11 +137,14 @@ internal fun LibraryContent(
     onOpenFile: (LibraryFile) -> Unit,
     onOpenSettings: () -> Unit,
     onOpenHome: () -> Unit,
+    onOpenCollection: (String) -> Unit = {},
+    onBrowseCollections: () -> Unit = {},
 ) {
     // (game, when it joined this list) — one shape for both tabs so sort and filter are shared.
     val all: List<Pair<Game, Long>> = when (tab) {
         LibraryTab.ON_DEVICE -> state.onDevice.map { it.game to it.addedAt }
         LibraryTab.WISHLIST -> state.wishlist.mapIndexed { i, g -> g to -i.toLong() } // already newest-first
+        LibraryTab.COLLECTIONS -> emptyList()
     }
     val platforms = all.groupingBy { it.first.platform }.eachCount().entries.sortedByDescending { it.value }
     val activePlatform = platform?.takeIf { p -> platforms.any { it.key == p } }
@@ -158,7 +170,7 @@ internal fun LibraryContent(
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val shelfWidth = maxWidth - Edge * 2 -
                 contentPadding.calculateStartPadding(layoutDirection) - contentPadding.calculateEndPadding(layoutDirection)
-            val rows = remember(shown, shelfWidth) { packRows(shown, shelfWidth) }
+            val rows = remember(shown, shelfWidth) { packShelfRows(shown, ShelfHeight, ShelfGap, shelfWidth) }
 
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
@@ -177,7 +189,11 @@ internal fun LibraryContent(
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         LibraryTab.entries.forEach { t ->
-                            val count = if (t == LibraryTab.ON_DEVICE) state.onDevice.size else state.wishlist.size
+                            val count = when (t) {
+                                LibraryTab.ON_DEVICE -> state.onDevice.size
+                                LibraryTab.WISHLIST -> state.wishlist.size
+                                LibraryTab.COLLECTIONS -> state.collections.size
+                            }
                             TabPill(t.label, count, selected = t == tab, onClick = { onTab(t) })
                         }
                         Spacer(Modifier.weight(1f))
@@ -203,7 +219,23 @@ internal fun LibraryContent(
                     }
                 }
 
-                if (shown.isEmpty() && otherFiles.isEmpty()) {
+                if (tab == LibraryTab.COLLECTIONS) {
+                    if (state.collections.isEmpty()) {
+                        item(key = "empty-collections") { EmptyCollections(onBrowseCollections) }
+                    }
+                    val perRow = ((shelfWidth + ShelfGap) / (CollectionCardWidth + ShelfGap)).toInt().coerceAtLeast(1)
+                    items(state.collections.chunked(perRow), key = { row -> row.joinToString("|") { it.collection.id } }) { row ->
+                        Row(Modifier.padding(horizontal = Edge), horizontalArrangement = Arrangement.spacedBy(ShelfGap)) {
+                            row.forEach { saved ->
+                                SavedCollectionCard(
+                                    saved = saved,
+                                    onClick = { onOpenCollection(saved.collection.id) },
+                                    onFocused = { focusedArt = saved.collection.coverArtUrls.firstOrNull() },
+                                )
+                            }
+                        }
+                    }
+                } else if (shown.isEmpty() && otherFiles.isEmpty()) {
                     item(key = "empty") { EmptyShelf(tab, state, onOpenSettings, onOpenHome) }
                 }
                 items(rows, key = { row -> row.joinToString("|") { it.id } }) { row ->
@@ -245,24 +277,6 @@ internal fun LibraryContent(
             }
         }
     }
-}
-
-/** Greedy row packing so every box keeps its real shape and rows still fill the width. */
-private fun packRows(games: List<Game>, width: Dp): List<List<Game>> {
-    val rows = mutableListOf<MutableList<Game>>()
-    var used = 0.dp
-    games.forEach { game ->
-        val w = ShelfHeight * game.platform.style.boxRatio
-        val row = rows.lastOrNull()
-        if (row == null || used + ShelfGap + w > width) {
-            rows += mutableListOf(game)
-            used = w
-        } else {
-            row += game
-            used += ShelfGap + w
-        }
-    }
-    return rows
 }
 
 @Composable
@@ -375,6 +389,56 @@ private fun FileRow(file: LibraryFile, onClick: () -> Unit, modifier: Modifier =
             color = CrateColors.TextSecondary,
         )
         Icon(Icons.Rounded.FolderOpen, contentDescription = null, tint = CrateColors.TextSecondary, modifier = Modifier.size(20.dp))
+    }
+}
+
+private val CollectionCardWidth = 272.dp
+
+/** A saved series: cover collage, name, and how much of it is on your device. */
+@Composable
+private fun SavedCollectionCard(saved: SavedCollection, onClick: () -> Unit, onFocused: () -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
+    Column(
+        modifier = Modifier
+            .width(CollectionCardWidth)
+            .onFocusChanged { if (it.isFocused) onFocused() }
+            .crateFocus(interactionSource = interaction, shape = RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(14.dp))
+            .background(CrateColors.Surface)
+            .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onClick)
+            .semantics(mergeDescendants = true) {},
+    ) {
+        CoverStrip(saved.collection.coverArtUrls.take(3), Modifier.fillMaxWidth().height(128.dp))
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(
+                saved.collection.name,
+                style = MaterialTheme.typography.titleMedium,
+                color = CrateColors.Text,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            SeriesProgress(saved.owned, saved.total)
+        }
+    }
+}
+
+@Composable
+private fun EmptyCollections(onBrowseCollections: () -> Unit) {
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = Edge, vertical = 48.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Text("No saved collections", style = MaterialTheme.typography.headlineSmall, color = CrateColors.Text)
+        Text(
+            "Working through a series? Save its collection and it lives here, showing how much of it you have.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = CrateColors.TextSecondary,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.widthIn(max = 460.dp),
+        )
+        Spacer(Modifier.height(6.dp))
+        CrateButton(text = "Browse collections", onClick = onBrowseCollections)
     }
 }
 
