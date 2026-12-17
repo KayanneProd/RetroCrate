@@ -20,6 +20,7 @@ import com.kayanne.retrocrate.data.source.ddl.NxbrewFile
 import com.kayanne.retrocrate.data.source.ddl.NxbrewGame
 import com.kayanne.retrocrate.data.source.ddl.NxbrewSection
 import com.kayanne.retrocrate.data.source.ddl.NxbrewSource
+import com.kayanne.retrocrate.data.source.screenshots.GameScreenshots
 import com.kayanne.retrocrate.data.source.debrid.DebridRomSource
 import com.kayanne.retrocrate.data.source.ia.InternetArchiveSource
 import com.kayanne.retrocrate.data.source.toResolveQuery
@@ -67,13 +68,17 @@ class GameDetailViewModel(
         unusableShots.value = unusableShots.value + url
     }
 
+    // Screenshots looked up when the page opens, for a game whose catalog entry has none.
+    private val foundShots = MutableStateFlow<List<String>>(emptyList())
+    private val shotChanges = combine(unusableShots, foundShots) { unusable, found -> unusable to found }
+
     val uiState: StateFlow<GameDetailUiState> = combine(
         repository.observeGame(gameId),
         repository.status,
         DownloadCoordinator.downloads,
         DownloadHistoryStore.history,
-        unusableShots,
-    ) { game, status, downloads, history, unusable ->
+        shotChanges,
+    ) { game, status, downloads, history, (unusable, found) ->
         val downloadState = downloads[gameId] ?: DownloadState.NotStarted
         when {
             game != null -> GameDetailUiState.Loaded(
@@ -81,7 +86,7 @@ class GameDetailViewModel(
                 downloadState = downloadState,
                 extras = extrasFor(game, downloads, history),
                 moreDownloadsLabel = moreDownloadsLabel(game, downloadState),
-                screenshots = screenshotsFor(game) - unusable,
+                screenshots = screenshotsFor(game, found) - unusable,
                 trailerUrl = trailerUrlFor(game),
                 sourceNames = availableSources(game).map { it.first },
             )
@@ -111,6 +116,11 @@ class GameDetailViewModel(
 
     init {
         viewModelScope.launch { repository.ensureLoaded() }
+        // No screenshots in the catalog (Switch 2 games, many others): look some up for this game.
+        viewModelScope.launch {
+            val game = uiState.filterIsInstance<GameDetailUiState.Loaded>().first().game
+            if (game.screenshots.isEmpty()) foundShots.value = GameScreenshots.find(game)
+        }
         // Reading a console's Internet Archive collections takes a while the first time each week;
         // start while the player reads the page, so Install doesn't wait on it.
         viewModelScope.launch(Dispatchers.IO) {
@@ -496,13 +506,14 @@ class GameDetailViewModel(
         _picker.value = DownloadPicker.Hidden
     }
 
-    // Switch gets real eShop screenshots from titledb; retro falls back to a libretro gameplay snap
-    // derived from the exact No-Intro filename (blank/404 ones just don't render).
-    private fun screenshotsFor(game: Game): List<String> {
+    // Switch gets real eShop screenshots from titledb. Otherwise: the ones looked up when the page
+    // opened (Steam or Wikipedia), then for retro a libretro gameplay snap derived from the exact
+    // No-Intro filename (blank/404 ones just don't render).
+    private fun screenshotsFor(game: Game, found: List<String>): List<String> {
         if (game.screenshots.isNotEmpty()) return game.screenshots
-        val rom = game.sources.firstOrNull()?.resolveUrl?.takeIf { it.isNotBlank() } ?: return emptyList()
-        val base = rom.substringBeforeLast('.')
-        return LibretroThumbnails.snapUrlFromBase(game.platform, base)?.let { listOf(it) }.orEmpty()
+        val rom = game.sources.firstOrNull()?.resolveUrl?.takeIf { it.isNotBlank() }
+        val snap = rom?.let { LibretroThumbnails.snapUrlFromBase(game.platform, it.substringBeforeLast('.')) }
+        return (found + listOfNotNull(snap)).distinct()
     }
 
     // Keyless trailer: a YouTube search the user's YouTube app/browser opens — keeps the app from

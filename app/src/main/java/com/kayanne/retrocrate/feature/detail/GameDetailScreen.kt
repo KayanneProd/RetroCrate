@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -356,6 +357,16 @@ internal fun GamePage(
                     SourceNote(state, modifier = Modifier.padding(start = 6.dp))
                 }
             }
+            // Where it's coming from, under the progress bar. Kept out of the row above so the
+            // buttons beside the bar stay on one line with it.
+            (state.downloadState as? DownloadState.InProgress)?.source?.let { source ->
+                Text(
+                    "From $source",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = CrateColors.TextSecondary,
+                    modifier = Modifier.padding(start = 24.dp, top = 6.dp),
+                )
+            }
             if (state.extras.isNotEmpty()) {
                 Spacer(Modifier.height(18.dp))
                 ExtraDownloads(state.extras, onCancel = onCancelExtra, modifier = Modifier.padding(end = 40.dp))
@@ -461,20 +472,9 @@ private fun InstallControl(
                 onClick = onOpenDownloads,
                 modifier = take,
             )
-            Phase.Active -> Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    ProgressPill(state, onClick = onOpenDownloads, modifier = take)
-                    CrateIconButton(icon = Icons.Rounded.Stop, label = "Stop download", onClick = onStop, large = true)
-                }
-                // Where it's coming from: with several sources racing, it's worth knowing who won.
-                (state as? DownloadState.InProgress)?.source?.let { source ->
-                    Text(
-                        "From $source",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = CrateColors.TextSecondary,
-                        modifier = Modifier.padding(start = 24.dp),
-                    )
-                }
+            Phase.Active -> Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                ProgressPill(state, onClick = onOpenDownloads, modifier = take)
+                CrateIconButton(icon = Icons.Rounded.Stop, label = "Stop download", onClick = onStop, large = true)
             }
         }
     }
@@ -515,39 +515,45 @@ private fun ExtraRow(extra: ExtraDownload, onCancel: () -> Unit) {
         )
         DownloadState.NotStarted -> Triple(Icons.Rounded.Download, CrateColors.TextSecondary, "")
     }
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(CrateColors.Surface.copy(alpha = 0.72f))
-            .padding(start = 14.dp, end = 6.dp)
-            .heightIn(min = 48.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Icon(icon, null, tint = tint, modifier = Modifier.size(20.dp))
-        Text(
-            extra.label,
-            style = MaterialTheme.typography.titleSmall,
-            color = CrateColors.Text,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f, fill = false),
-        )
-        Text(
-            status,
-            style = MaterialTheme.typography.bodySmall,
-            color = if (state is DownloadState.Failed) CrateColors.Danger else CrateColors.TextSecondary,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
-        )
+    // The bar is as long as what it says; Stop (or Dismiss) sits beside it, as it does beside the
+    // game's own progress bar.
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(
+            modifier = Modifier
+                .weight(1f, fill = false)
+                .clip(RoundedCornerShape(12.dp))
+                .background(CrateColors.Surface.copy(alpha = 0.72f))
+                .padding(horizontal = 14.dp)
+                .heightIn(min = 48.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Icon(icon, null, tint = tint, modifier = Modifier.size(20.dp))
+            Text(
+                extra.label,
+                style = MaterialTheme.typography.titleSmall,
+                color = CrateColors.Text,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
+            )
+            if (status.isNotEmpty()) {
+                Text(
+                    status,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (state is DownloadState.Failed) CrateColors.Danger else CrateColors.TextSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+            }
+        }
         when (state) {
             is DownloadState.Queued, is DownloadState.Preparing, is DownloadState.InProgress ->
                 CrateIconButton(icon = Icons.Rounded.Stop, label = "Stop ${extra.label}", onClick = onCancel)
             is DownloadState.Failed ->
                 CrateIconButton(icon = Icons.Rounded.Close, label = "Dismiss ${extra.label}", onClick = onCancel)
-            else -> Spacer(Modifier.height(48.dp))
+            else -> Unit
         }
     }
 }
@@ -687,9 +693,13 @@ private fun Media(
 ) {
     if (screenshots.isEmpty() && trailerUrl.isBlank()) return
     Box(modifier) {
+            // The selected shot grows and wears a ring, which needs room on every side or the row
+            // cuts it off. The row reaches into the gap on its left for that room, so the first shot
+            // still lines up where it did.
             LazyRow(
+                modifier = Modifier.offset(x = -FocusRoom),
                 horizontalArrangement = Arrangement.spacedBy(14.dp),
-                contentPadding = PaddingValues(start = 4.dp, end = 40.dp, top = 8.dp, bottom = 8.dp),
+                contentPadding = PaddingValues(start = FocusRoom + 4.dp, end = 40.dp, top = 12.dp, bottom = 12.dp),
             ) {
                 itemsIndexed(screenshots, key = { _, url -> url }) { index, url ->
                     val interaction = remember { MutableInteractionSource() }
@@ -718,6 +728,8 @@ private fun Media(
             }
     }
 }
+
+private val FocusRoom = 14.dp
 
 /**
  * True when a picture carries nothing to look at: almost black, or one flat colour all over (a
