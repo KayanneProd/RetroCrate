@@ -16,6 +16,7 @@ import com.kayanne.retrocrate.data.source.libretro.LibretroCatalogSource
 import com.kayanne.retrocrate.data.source.series.CatalogCollections
 import com.kayanne.retrocrate.data.source.series.GameSeries
 import com.kayanne.retrocrate.data.source.series.SeriesCollections
+import com.kayanne.retrocrate.data.source.popularity.NintendoStoreRanks
 import com.kayanne.retrocrate.data.source.popularity.PopularRanking
 import com.kayanne.retrocrate.data.source.popularity.WikipediaPopularity
 import com.kayanne.retrocrate.data.source.openvgdb.OpenVgdbSource
@@ -150,12 +151,14 @@ object GameCatalogRepository : GameRepository {
                 // Popularity and series feed every Home rail; with them in hand before the catalog is
                 // published, the rails are worked out once rather than again when they arrive.
                 val popularity = async(Dispatchers.IO) { appContext?.let { WikipediaPopularity.loadCached(it) } }
+                val storeRanks = async(Dispatchers.IO) { appContext?.let { NintendoStoreRanks.loadCached(it) } }
                 val series = async(Dispatchers.IO) { appContext?.let { GameSeries.loadCached(it) } }
                 val retro = supported.map { platform -> platform to async(catalogReads) { CatalogStore.load(platform) } }
                 switchGames = switch.await()
                 libretroGames = libretro.await()
                 consoles.await()
                 popularity.await()
+                storeRanks.await()
                 series.await()
                 retro.associate { (platform, games) -> platform to games.await() }
             } }.getOrElse {
@@ -226,6 +229,7 @@ object GameCatalogRepository : GameRepository {
     private fun kickOffBackgroundRefresh() {
         appContext?.let { context ->
             bgScope.launch { WikipediaPopularity.refresh(context) }
+            bgScope.launch { NintendoStoreRanks.refresh(context) }
             bgScope.launch { HosterLinks.refresh(context) }
             bgScope.launch { PublicTrackers.refresh(context) }
             bgScope.launch { GameSeries.refresh(context) }
@@ -322,12 +326,24 @@ object GameCatalogRepository : GameRepository {
             .flowOn(Dispatchers.Default)
             .stateIn(bgScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    // The carousel: what people are playing right now. Only recent releases (the same "recent" as
-    // Popular now), most looked-up first, so a decades-old classic never takes the banner.
-    private fun featuredFrom(ranked: List<PopularRanking.Ranked>): List<Game> =
-        PopularRanking.popularNow(
+    // Switch and Switch 2 games in the order Nintendo's store ranks them today. Empty until the
+    // store's ranks first arrive; then it, not Wikipedia, says what's popular now.
+    private val storeRanked: StateFlow<List<Game>> =
+        combine(filteredCatalog, NintendoStoreRanks.ranks) { games, ranks -> PopularRanking.byStore(games, ranks) }
+            .flowOn(Dispatchers.Default)
+            .stateIn(bgScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    // "Popular now", carousel first: the store's ranking when it's in (what sells this week, new
+    // releases included), else recent releases most looked-up on Wikipedia, so a decades-old
+    // classic never takes the banner.
+    private fun popularNowFrom(store: List<Game>, ranked: List<PopularRanking.Ranked>, limit: Int): List<Game> =
+        store.take(limit).ifEmpty { PopularRanking.popularNow(ranked, currentYear(), limit) }
+
+    // The carousel: what people are playing right now, games that can be downloaded and have a cover.
+    private fun featuredFrom(store: List<Game>, ranked: List<PopularRanking.Ranked>): List<Game> =
+        popularNowFrom(
+            store.filter { it.sources.isNotEmpty() },
             ranked.filter { it.game.sources.isNotEmpty() && it.game.boxArtUrl != null },
-            currentYear(),
             FEATURED_COUNT,
         )
 
@@ -337,8 +353,8 @@ object GameCatalogRepository : GameRepository {
     // changes when the weekly popularity numbers do. Before the first popularity file arrives (a first
     // launch offline), the newest releases stand in so Home never opens on an empty banner.
     override fun observeFeatured(): Flow<List<Game>> =
-        combine(filteredCatalog, ranked) { games, ranked ->
-            val top = featuredFrom(ranked)
+        combine(filteredCatalog, storeRanked, ranked) { games, store, ranked ->
+            val top = featuredFrom(store, ranked)
             top.ifEmpty { newArrivalsFrom(games.filter { it.boxArtUrl != null && it.sources.isNotEmpty() }, FEATURED_COUNT) }
         }.flowOn(Dispatchers.Default)
 
@@ -358,15 +374,19 @@ object GameCatalogRepository : GameRepository {
     // Recent games people are looking up this month. Empty (the rail hides) until the first
     // popularity refresh lands — better no rail than a made-up one.
     override fun observePopular(): Flow<List<Game>> =
-        ranked.map { ranked ->
+        combine(storeRanked, ranked) { store, ranked ->
             // The carousel already leads with the very top of this list; the rail carries on from it.
-            val featured = featuredFrom(ranked).mapTo(HashSet()) { it.id }
-            PopularRanking.popularNow(ranked, currentYear(), RAIL_COUNT + featured.size).filter { it.id !in featured }.take(RAIL_COUNT)
+            val featured = featuredFrom(store, ranked).mapTo(HashSet()) { it.id }
+            popularNowFrom(store, ranked, RAIL_COUNT + featured.size).filter { it.id !in featured }.take(RAIL_COUNT)
         }.flowOn(Dispatchers.Default)
 
-    // Older games getting attention this month.
+    // Older games getting attention this month. Once the store ranks Switch games, they belong to
+    // Popular now, and this rail is the older consoles'.
     fun observeTrendingClassics(): Flow<List<Game>> =
-        ranked.map { PopularRanking.trendingClassics(it, currentYear(), RAIL_COUNT) }.flowOn(Dispatchers.Default)
+        combine(storeRanked, ranked) { store, ranked ->
+            val pool = if (store.isEmpty()) ranked else ranked.filterNot { it.game.platform.isSwitchFamily }
+            PopularRanking.trendingClassics(pool, currentYear(), RAIL_COUNT)
+        }.flowOn(Dispatchers.Default)
 
     override fun observeDiscover(): Flow<List<Game>> =
         filteredCatalog.map { games ->
@@ -374,8 +394,11 @@ object GameCatalogRepository : GameRepository {
         }.flowOn(Dispatchers.Default)
 
     override fun observePlatform(platform: Platform): Flow<List<Game>> =
-        filteredCatalog.map { games -> games.filter { it.platform == platform }.take(RAIL_COUNT) }
-            .flowOn(Dispatchers.Default)
+        combine(filteredCatalog, NintendoStoreRanks.ranks) { games, ranks ->
+            val own = games.filter { it.platform == platform }
+            // Switch consoles lead with what the store sells most; the others keep the catalog's order.
+            (if (platform.isSwitchFamily) PopularRanking.storeOrder(own, ranks) else own).take(RAIL_COUNT)
+        }.flowOn(Dispatchers.Default)
 
     // Collections are the catalog's real game series (see SeriesCollections), rebuilt when the catalog
     // or the series data changes.

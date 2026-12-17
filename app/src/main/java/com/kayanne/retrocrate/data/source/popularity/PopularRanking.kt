@@ -2,6 +2,7 @@ package com.kayanne.retrocrate.data.source.popularity
 
 import com.kayanne.retrocrate.data.source.RomMatcher
 import com.kayanne.retrocrate.domain.model.Game
+import com.kayanne.retrocrate.domain.model.isSwitchFamily
 
 /**
  * Turns "how many people looked this game up on Wikipedia this month" into Home's rails. Pure, so
@@ -10,6 +11,9 @@ import com.kayanne.retrocrate.domain.model.Game
  * - **Popular now:** games from the last few years, most looked-up first.
  * - **Trending classics:** older games getting attention right now (a remake, an anniversary,
  *   a sequel on the way).
+ *
+ * Switch and Switch 2 games are ranked by Nintendo's own store instead ([byStore]) when its ranks
+ * are in: the store knows what sells this week, Wikipedia only what people read about this month.
  */
 internal object PopularRanking {
 
@@ -61,4 +65,30 @@ internal object PopularRanking {
             { it.game.id },
         ),
     )
+
+    /**
+     * Switch and Switch 2 games in the order Nintendo's store lists them, most popular first. One
+     * entry per store title: the catalog can hold a game twice (its eShop listing and its own
+     * article), and the copy that can be downloaded, with a cover, is the one shown.
+     */
+    fun byStore(games: List<Game>, ranks: Map<String, StoreRank>): List<Game> {
+        if (ranks.isEmpty()) return emptyList()
+        return games
+            .asSequence()
+            .filter { it.platform.isSwitchFamily && it.boxArtUrl != null }
+            .mapNotNull { game -> NintendoStoreRanks.rankOf(game.title, ranks)?.let { game to it } }
+            .groupBy { (game, _) -> NintendoStoreRanks.key(game.title) }
+            .map { (_, copies) ->
+                copies.minWith(compareBy({ if (it.first.sources.isNotEmpty()) 0 else 1 }, { it.first.id }))
+            }
+            .sortedBy { (_, rank) -> rank.popularity }
+            .map { (game, _) -> game }
+    }
+
+    /** A console's games with the store's most popular first; the rest keep their order after them. */
+    fun storeOrder(games: List<Game>, ranks: Map<String, StoreRank>): List<Game> {
+        if (ranks.isEmpty()) return games
+        // A stable sort: unranked games all share the last place and so keep their order.
+        return games.sortedBy { NintendoStoreRanks.rankOf(it.title, ranks)?.popularity ?: Int.MAX_VALUE }
+    }
 }
