@@ -71,7 +71,7 @@ sealed interface SwitchSyncState {
 // into one observable catalog the whole app reads from.
 //
 // Home rails are entirely data-driven — no hardcoded title lists. "Popular now" and "Trending
-// classics" come from how often each game was looked up on Wikipedia this month; the carousel
+// classics" come from how often each game was looked up on Wikipedia this week; the carousel
 // rotates through those and the newest releases, skipping what it showed recently.
 object GameCatalogRepository : GameRepository {
 
@@ -371,7 +371,7 @@ object GameCatalogRepository : GameRepository {
     fun newArrivalsFrom(games: List<Game>, limit: Int): List<Game> =
         quality.value.newArrivals(games, limit) { it.sortDate() }
 
-    // Recent games people are looking up this month. Empty (the rail hides) until the first
+    // Recent games people are looking up this week. Empty (the rail hides) until the first
     // popularity refresh lands — better no rail than a made-up one.
     override fun observePopular(): Flow<List<Game>> =
         combine(storeRanked, ranked) { store, ranked ->
@@ -380,7 +380,7 @@ object GameCatalogRepository : GameRepository {
             popularNowFrom(store, ranked, RAIL_COUNT + featured.size).filter { it.id !in featured }.take(RAIL_COUNT)
         }.flowOn(Dispatchers.Default)
 
-    // Older games getting attention this month. Once the store ranks Switch games, they belong to
+    // Older games getting attention this week. Once the store ranks Switch games, they belong to
     // Popular now, and this rail is the older consoles'.
     fun observeTrendingClassics(): Flow<List<Game>> =
         combine(storeRanked, ranked) { store, ranked ->

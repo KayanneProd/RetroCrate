@@ -14,7 +14,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
-/** How much attention a game's Wikipedia article got over the last 30 days. */
+/** How much attention a game's Wikipedia article got over the last week. */
 @Serializable
 data class WikiStat(
     val views: Int,
@@ -28,7 +28,7 @@ data class WikiStat(
 
 /**
  * What's popular right now: how many people looked each game up on English Wikipedia over the
- * last 30 days.
+ * last week.
  *
  * The lookup itself (hundreds of requests) runs weekly in GitHub Actions
  * (tools/popularity, .github/workflows/popularity.yml) and publishes one small file. The app just

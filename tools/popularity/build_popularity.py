@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 Builds data/popularity.json: how many people looked up each catalog game on English Wikipedia
-over the last 30 days. Runs weekly in GitHub Actions (.github/workflows/popularity.yml), so the
+over the last week. Runs weekly in GitHub Actions (.github/workflows/popularity.yml), so the
 app downloads one small file instead of making hundreds of requests on the device.
 
 Catalog titles come from the same places the app's catalog does:
@@ -42,12 +42,13 @@ def catalog_sources():
 
 TITLEDB_URL = "https://raw.githubusercontent.com/blawar/titledb/master/US.en.json"
 WIKI_API = "https://en.wikipedia.org/w/api.php"
-# Wikimedia's page-view service. Asking the query API for views in bulk (prop=pageviews) gets
-# throttled: most pages come back with empty counts. This endpoint is built for it.
-PAGEVIEWS_API = "https://wikimedia.org/api/rest_v1/metrics/pageviews/per-article/en.wikipedia/all-access/user"
-DAYS = 30
-VIEW_WORKERS = 4    # parallel page-view requests; Wikimedia allows far more, this stays polite
-VIEWS_BUDGET = 90 * 60  # seconds for page views; the lookup before it takes about an hour, the job has 240 minutes
+# Wikimedia's daily page-view files: every page's views for a day, one file per day, no rate limit.
+# The per-article API allows anonymous callers 10 requests a minute (2026), far too few for
+# thousands of games; a week of these files covers every game in a few minutes.
+DUMPS = "https://dumps.wikimedia.org/other/pageview_complete"
+VIEW_DAYS = 7       # a week: fresh enough for "trending", the same days every game is counted over
+DUMP_WORKERS = 3    # files read at once; the dumps server asks for no more than a few connections
+WIKI = "en.wikipedia"
 USER_AGENT = "RetroCrate-popularity/1.0 (weekly batch job for a personal game catalog app)"
 
 ENGLISH_REGION_WORDS = ("usa", "world", "europe", "australia", "canada", "uk", "united kingdom", "united states")
@@ -270,108 +271,118 @@ def query(titles):
     raise RuntimeError("Wikipedia unreachable")
 
 
-def views_window(today=None):
-    """The last DAYS full days, as the page-view API's YYYYMMDD start and end."""
-    end = (today or datetime.datetime.now(datetime.timezone.utc).date()) - datetime.timedelta(days=1)
-    start = end - datetime.timedelta(days=DAYS - 1)
-    return start.strftime("%Y%m%d"), end.strftime("%Y%m%d")
+def dump_url(day):
+    return f"{DUMPS}/{day:%Y}/{day:%Y-%m}/pageviews-{day:%Y%m%d}-user.bz2"
 
 
-def sum_views(body):
-    return sum(item.get("views") or 0 for item in (body.get("items") or []))
+def recent_days(today=None, exists=None, n=VIEW_DAYS):
+    """The last [n] days whose file is out (a day's file appears a few hours after it ends)."""
+    exists = exists or url_exists
+    day = (today or datetime.datetime.now(datetime.timezone.utc).date()) - datetime.timedelta(days=1)
+    days = []
+    for _ in range(n + 7):
+        if len(days) == n:
+            break
+        if exists(dump_url(day)):
+            days.append(day)
+        day -= datetime.timedelta(days=1)
+    return days
 
 
-class Throttle:
-    """One pause shared by every page-view worker. When Wikimedia says "too many requests", all of
-    them wait out the time it asks for, instead of each retrying on its own and keeping the limit hit."""
-
-    def __init__(self, clock=time.monotonic, sleep=time.sleep):
-        import threading
-        self.lock = threading.Lock()
-        self.until = 0.0
-        self.clock = clock
-        self.sleep = sleep
-
-    def wait(self):
-        while True:
-            with self.lock:
-                left = self.until - self.clock()
-            if left <= 0:
-                return
-            self.sleep(left)
-
-    def back_off(self, seconds):
-        with self.lock:
-            self.until = max(self.until, self.clock() + seconds)
+def url_exists(url):
+    req = urllib.request.Request(url, method="HEAD", headers={"User-Agent": USER_AGENT})
+    try:
+        with urllib.request.urlopen(req, timeout=60):
+            return True
+    except urllib.error.HTTPError:
+        return False
 
 
-def article_views(article, window, throttle=None, get=None):
-    """The article's views in the window; 0 when none were recorded; None when it couldn't be read."""
-    throttle = throttle or Throttle()
-    get = get or http_get
-    name = urllib.parse.quote(article.replace(" ", "_"), safe="")
-    url = f"{PAGEVIEWS_API}/{name}/daily/{window[0]}/{window[1]}"
-    for attempt in range(8):
-        throttle.wait()
+def bz2_lines(chunks):
+    """Text lines of a bzip2 file arriving in [chunks]. Handles files made of several bzip2
+    streams back to back, as Wikimedia's are."""
+    import bz2
+    decompressor = bz2.BZ2Decompressor()
+    tail = b""
+    for chunk in chunks:
+        while chunk:
+            data = decompressor.decompress(chunk)
+            tail += data
+            *lines, tail = tail.split(b"\n")
+            for line in lines:
+                yield line.decode("utf-8", "replace")
+            if decompressor.eof:
+                chunk = decompressor.unused_data
+                decompressor = bz2.BZ2Decompressor()
+            else:
+                chunk = b""
+    if tail:
+        yield tail.decode("utf-8", "replace")
+
+
+def day_views(lines, wanted):
+    """Each wanted article's views in one day's file. A line is "wiki title page_id access views
+    hourly"; an article has one line per access type (desktop, mobile web, app), summed here. The
+    file is sorted by wiki, so reading stops once English Wikipedia's lines are behind it."""
+    prefix = WIKI + " "
+    views = {}
+    seen = False
+    for line in lines:
+        if not line.startswith(prefix):
+            if seen:
+                break
+            continue
+        seen = True
+        parts = line.split(" ", 5)
+        if len(parts) >= 5 and parts[1] in wanted:
+            try:
+                views[parts[1]] = views.get(parts[1], 0) + int(parts[4])
+            except ValueError:
+                pass
+    return views
+
+
+def read_day(day, wanted):
+    """One day's views for the wanted articles, streamed: nothing is written to disk."""
+    url = dump_url(day)
+    for attempt in range(3):
         try:
-            return sum_views(json.loads(get(url)))
-        except urllib.error.HTTPError as e:
-            if e.code == 404:  # no views recorded in the window
-                return 0
-            wait = int(e.headers.get("Retry-After") or 0) or 2 * (attempt + 1)
-            throttle.back_off(wait)
-        except Exception:
-            throttle.back_off(2 * (attempt + 1))
-    log(f"no page views for {article}")
+            req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+            with urllib.request.urlopen(req, timeout=120) as resp:
+                chunks = iter(lambda: resp.read(1 << 20), b"")
+                views = day_views(bz2_lines(chunks), wanted)
+            log(f"  {day}: {len(views)} articles viewed")
+            return views
+        except Exception as e:  # a dropped connection: read the day again
+            log(f"  {day}: {e}; retrying")
+            time.sleep(30 * (attempt + 1))
     return None
 
 
-def add_views(stats, previous_views=None, budget=VIEWS_BUDGET, fetch=None, clock=time.monotonic):
-    """Fills in each game's views, one request per distinct article. Articles not reached within
-    [budget] seconds (Wikimedia throttling hard) keep last run's count, so one slow week can't stop
-    the whole file from being published."""
-    from concurrent.futures import ThreadPoolExecutor
-    import threading
-    window = views_window()
-    articles = sorted({s["article"] for s in stats.values()})
-    previous_views = previous_views or {}
-    throttle = Throttle()
-    fetch = fetch or (lambda a: article_views(a, window, throttle))
-    deadline = clock() + budget
-    done = [0]
-    count_lock = threading.Lock()
-    late = []
-
-    def one(article):
-        if clock() > deadline:
-            late.append(article)
-            return previous_views.get(article)
-        v = fetch(article)
-        with count_lock:
-            done[0] += 1
-            if done[0] % 500 == 0:
-                log(f"  page views: {done[0]}/{len(articles)}")
-        return v
-
-    with ThreadPoolExecutor(VIEW_WORKERS) as pool:
-        views = dict(zip(articles, pool.map(one, articles)))
-    failed = sum(1 for v in views.values() if v is None)
-    log(f"page views for {len(articles)} articles ({failed} failed, {len(late)} past the time budget kept last run's count)")
+def add_views(stats, days=None, read=read_day):
+    """Fills in each game's views over the last week's days, read in parallel processes (the
+    decompression is the work). Fails rather than publish when most days couldn't be read."""
+    from concurrent.futures import ProcessPoolExecutor
+    days = days if days is not None else recent_days()
+    wanted = frozenset(s["article"].replace(" ", "_") for s in stats.values())
+    if read is read_day:
+        with ProcessPoolExecutor(DUMP_WORKERS) as pool:
+            results = list(pool.map(read, days, [wanted] * len(days)))
+    else:  # tests
+        results = [read(day, wanted) for day in days]
+    per_day = [v for v in results if v is not None]
+    if len(per_day) < (len(days) + 1) // 2 or not per_day:
+        raise RuntimeError(f"only {len(per_day)} of {len(days)} days of page views could be read")
+    total = {}
+    for views in per_day:
+        for article, n in views.items():
+            total[article] = total.get(article, 0) + n
+    # Days that couldn't be read are made up from the rest, so every game is counted over a week.
+    scale = len(days) / len(per_day)
     for s in stats.values():
-        s["views"] = views.get(s["article"]) or 0
-    return stats
-
-
-def previous_article_views(path):
-    """Last published file's views by article, for articles this run doesn't reach in time."""
-    if not path:
-        return {}
-    try:
-        with open(path, encoding="utf-8") as f:
-            stats = json.load(f).get("stats", {})
-    except (OSError, ValueError):
-        return {}
-    return {s["article"]: s.get("views") or 0 for s in stats.values() if s.get("article")}
+        s["views"] = round(total.get(s["article"].replace(" ", "_"), 0) * scale)
+    log(f"page views from {len(per_day)} of {len(days)} days for {len(wanted)} articles")
+    return stats, len(days)
 
 
 def lookup(titles):
@@ -458,14 +469,14 @@ def main():
         titles = titles[: args.limit]
     log(f"{len(titles)} unique titles to look up")
 
-    stats = add_views(remake_stats(dated, lookup(titles)), previous_article_views(args.previous))
+    stats, days = add_views(remake_stats(dated, lookup(titles)))
     # Every game found is kept, views or not: the app ranks them, "has an article about a video
     # game" is itself a useful signal, and the article links a game's regional names (Bully and
     # Canis Canem Edit) whatever its views were this month, or if its views couldn't be read.
     kept = stats
     out = {
         "generatedAt": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-        "days": DAYS,
+        "days": days,
         "stats": dict(sorted(kept.items(), key=lambda kv: -kv[1]["views"])),
     }
     previous = previous_count(args.previous)

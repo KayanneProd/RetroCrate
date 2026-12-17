@@ -1,4 +1,4 @@
-# Weekly: look up every catalog game on Wikipedia (30-day page views) and publish the result as
+# Weekly: look up every catalog game on Wikipedia (last week's page views, from Wikimedia's daily files) and publish the result as
 # popularity.json on the `data` branch. The app downloads that one small file for "Popular now",
 # "Trending classics" and Featured, instead of making hundreds of requests on the device.
 name: Popularity
@@ -23,7 +23,7 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 240
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
 

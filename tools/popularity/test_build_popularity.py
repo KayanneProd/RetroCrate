@@ -112,14 +112,48 @@ class RemakeTest(unittest.TestCase):
 
 
 class ViewsTest(unittest.TestCase):
-    def test_sums_the_daily_counts(self):
-        body = {"items": [{"views": 120}, {"views": 30}, {"views": None}]}
-        self.assertEqual(150, bp.sum_views(body))
-        self.assertEqual(0, bp.sum_views({}))
+    LINES = [
+        "de.wikipedia Super_Metroid 1 desktop 999 A999",
+        "en.wikipedia Super_Metroid 10 desktop 120 A120",
+        "en.wikipedia Super_Metroid 10 mobile-web 30 A30",
+        "en.wikipedia Some_Film 11 desktop 5000 A5000",
+        "en.wikipedia Mario_Kart_World 12 mobile-app 7 A7",
+        "en.wikiquote Super_Metroid 1 desktop 888 A888",
+        "en.wikipedia Super_Metroid 10 desktop 777 A777",  # past English Wikipedia: never read
+    ]
 
-    def test_window_is_the_last_thirty_full_days(self):
+    def test_a_day_sums_every_access_type_of_the_wanted_articles(self):
+        views = bp.day_views(iter(self.LINES), {"Super_Metroid", "Mario_Kart_World", "Absent"})
+        self.assertEqual({"Super_Metroid": 150, "Mario_Kart_World": 7}, views)
+
+    def test_a_file_of_several_bzip2_streams_reads_whole(self):
+        import bz2
+        data = bz2.compress(b"a 1\nb 2\n") + bz2.compress(b"c 3\nd 4")
+        chunks = [data[i:i + 7] for i in range(0, len(data), 7)]
+        self.assertEqual(["a 1", "b 2", "c 3", "d 4"], list(bp.bz2_lines(chunks)))
+
+    def test_the_last_week_of_published_days(self):
         import datetime
-        self.assertEqual(("20261116", "20261215"), bp.views_window(datetime.date(2026, 12, 16)))
+        missing = bp.dump_url(datetime.date(2026, 12, 16))  # today's file isn't out yet
+        days = bp.recent_days(datetime.date(2026, 12, 17), exists=lambda url: url != missing, n=3)
+        self.assertEqual([datetime.date(2026, 12, 15), datetime.date(2026, 12, 14), datetime.date(2026, 12, 13)], days)
+
+    def test_a_day_that_cant_be_read_is_made_up_from_the_rest(self):
+        import datetime
+        days = [datetime.date(2026, 12, d) for d in (13, 14, 15, 16)]
+        read = lambda day, wanted: None if day.day == 16 else {"Super_Metroid": 30}
+        stats = {"Super Metroid": {"article": "Super Metroid"}, "Obscure": {"article": "Obscure"}}
+        out, n = bp.add_views(stats, days=days, read=read)
+        self.assertEqual(4, n)
+        self.assertEqual(120, out["Super Metroid"]["views"])
+        self.assertEqual(0, out["Obscure"]["views"])
+
+    def test_mostly_unreadable_days_fail_rather_than_publish(self):
+        import datetime
+        days = [datetime.date(2026, 12, d) for d in (13, 14, 15, 16)]
+        read = lambda day, wanted: {"A": 1} if day.day == 13 else None
+        with self.assertRaises(RuntimeError):
+            bp.add_views({"A": {"article": "A"}}, days=days, read=read)
 
 
 class CatalogTest(unittest.TestCase):
@@ -130,40 +164,6 @@ class CatalogTest(unittest.TestCase):
         titles = bp.openvgdb_titles()
         self.assertGreater(len(titles), 5000)
         self.assertIn("Super Metroid", titles)
-
-
-class ThrottleTest(unittest.TestCase):
-    def test_a_too_many_requests_pauses_every_worker(self):
-        now = [0.0]
-        slept = []
-
-        def sleep(s):
-            slept.append(s)
-            now[0] += s
-
-        t = bp.Throttle(clock=lambda: now[0], sleep=sleep)
-        t.back_off(30)
-        t.wait()
-        t.wait()  # the pause is over: no second wait
-        self.assertEqual(slept, [30])
-
-    def test_articles_past_the_budget_keep_last_runs_count(self):
-        now = [0.0]
-
-        def fetch(article):
-            now[0] += 10  # every lookup takes 10 "seconds"
-            return 100
-
-        stats = {f"G{i}": {"article": f"A{i}", "year": 2020} for i in range(6)}
-        bp.VIEW_WORKERS_SAVED = bp.VIEW_WORKERS
-        bp.VIEW_WORKERS = 1
-        try:
-            out = bp.add_views(stats, previous_views={"A5": 7}, budget=25, fetch=fetch, clock=lambda: now[0])
-        finally:
-            bp.VIEW_WORKERS = bp.VIEW_WORKERS_SAVED
-        self.assertEqual(out["G0"]["views"], 100)
-        self.assertEqual(out["G5"]["views"], 7)   # past the budget: last run's count
-        self.assertEqual(out["G4"]["views"], 0)   # past the budget, never counted before
 
 
 if __name__ == "__main__":

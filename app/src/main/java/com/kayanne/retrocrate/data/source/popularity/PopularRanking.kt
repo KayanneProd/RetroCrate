@@ -5,7 +5,7 @@ import com.kayanne.retrocrate.domain.model.Game
 import com.kayanne.retrocrate.domain.model.isSwitchFamily
 
 /**
- * Turns "how many people looked this game up on Wikipedia this month" into Home's rails. Pure, so
+ * Turns "how many people looked this game up on Wikipedia this week" into Home's rails. Pure, so
  * the rules are tested.
  *
  * - **Popular now:** games from the last few years, most looked-up first.
@@ -13,7 +13,7 @@ import com.kayanne.retrocrate.domain.model.isSwitchFamily
  *   a sequel on the way).
  *
  * Switch and Switch 2 games are ranked by Nintendo's own store instead ([byStore]) when its ranks
- * are in: the store knows what sells this week, Wikipedia only what people read about this month.
+ * are in: the store knows what sells this week, Wikipedia only what people read about.
  */
 internal object PopularRanking {
 
