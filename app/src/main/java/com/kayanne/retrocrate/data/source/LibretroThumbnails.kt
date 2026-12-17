@@ -40,8 +40,10 @@ object LibretroThumbnails {
         Platform.THREEDO to "The_3DO_Company_-_3DO",
         Platform.PS1 to "Sony_-_PlayStation",
         Platform.PS2 to "Sony_-_PlayStation_2",
+        Platform.PS3 to "Sony_-_PlayStation_3",
         Platform.PSP to "Sony_-_PlayStation_Portable",
         Platform.PS_VITA to "Sony_-_PlayStation_Vita",
+        Platform.XBOX_360 to "Microsoft_-_Xbox_360",
     )
 
     private const val BASE = "https://raw.githubusercontent.com/libretro-thumbnails"

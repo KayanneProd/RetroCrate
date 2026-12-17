@@ -43,8 +43,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import com.kayanne.retrocrate.core.ui.dpadLeavesTextField
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
+import com.kayanne.retrocrate.core.ui.ShelfScroll
 import com.kayanne.retrocrate.core.ui.scrollsToTopOnFocus
 import com.kayanne.retrocrate.core.ui.ScrollToTopWithTopBar
+import com.kayanne.retrocrate.core.ui.scrollsToEndOnDown
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.focus.focusRequester
@@ -166,7 +171,8 @@ internal fun SearchContent(
                     .fillMaxSize()
                     .padding(top = contentPadding.calculateTopPadding())
                     // Runs on under the hint bar, whose fade sits over it (as in beta 1).
-                    .fadingEdges(bottom = 0.dp),
+                    .fadingEdges(bottom = 0.dp)
+                    .scrollsToEndOnDown(listState),
                 contentPadding = PaddingValues(
                     start = contentPadding.calculateStartPadding(layoutDirection),
                     end = contentPadding.calculateEndPadding(layoutDirection),
@@ -190,30 +196,32 @@ internal fun SearchContent(
                 if (state.availablePlatforms.size > 1 || state.availableGenres.isNotEmpty()) {
                     // Systems, then genres, in one row: one D-pad lane for every filter.
                     item(key = "filters") {
-                        LazyRow(
-                            contentPadding = PaddingValues(horizontal = Edge, vertical = 4.dp),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            if (state.availablePlatforms.size > 1) {
-                                items(state.availablePlatforms, key = { it.name }) { p ->
-                                    FilterPill(
-                                        label = p.style.short,
-                                        count = null,
-                                        accent = p.style.accent,
-                                        selected = p == state.selectedPlatform,
-                                        onClick = { actions.onPlatform(p) },
-                                        a11yLabel = p.displayName,
-                                    )
+                        ShelfScroll(edge = Edge) {
+                            LazyRow(
+                                contentPadding = PaddingValues(horizontal = Edge, vertical = 4.dp),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                if (state.availablePlatforms.size > 1) {
+                                    items(state.availablePlatforms, key = { it.name }) { p ->
+                                        FilterPill(
+                                            label = p.style.short,
+                                            count = null,
+                                            accent = p.style.accent,
+                                            selected = p == state.selectedPlatform,
+                                            onClick = { actions.onPlatform(p) },
+                                            a11yLabel = p.displayName,
+                                        )
+                                    }
                                 }
-                            }
-                            if (state.availablePlatforms.size > 1 && state.availableGenres.isNotEmpty()) {
-                                item(key = "divider") {
-                                    Box(Modifier.padding(horizontal = 6.dp).width(1.dp).height(24.dp).background(CrateColors.Outline))
+                                if (state.availablePlatforms.size > 1 && state.availableGenres.isNotEmpty()) {
+                                    item(key = "divider") {
+                                        Box(Modifier.padding(horizontal = 6.dp).width(1.dp).height(24.dp).background(CrateColors.Outline))
+                                    }
                                 }
-                            }
-                            items(state.availableGenres, key = { "g:$it" }) { g ->
-                                FilterPill(label = g, count = null, selected = g == state.selectedGenre, onClick = { actions.onGenre(g) })
+                                items(state.availableGenres, key = { "g:$it" }) { g ->
+                                    FilterPill(label = g, count = null, selected = g == state.selectedGenre, onClick = { actions.onGenre(g) })
+                                }
                             }
                         }
                     }
@@ -235,12 +243,14 @@ internal fun SearchContent(
                 if (state.collections.isNotEmpty()) {
                     item(key = "collections") {
                         Column {
-                            LazyRow(
-                                contentPadding = PaddingValues(horizontal = Edge, vertical = 6.dp),
-                                horizontalArrangement = Arrangement.spacedBy(ShelfGap),
-                            ) {
-                                items(state.collections, key = { it.id }) { c ->
-                                    CollectionTile(c, onClick = { actions.onOpenCollection(c.id) }, onFocused = { focusedArt = c.coverArtUrls.firstOrNull() })
+                            ShelfScroll(edge = Edge) {
+                                LazyRow(
+                                    contentPadding = PaddingValues(horizontal = Edge, vertical = 6.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(ShelfGap),
+                                ) {
+                                    items(state.collections, key = { it.id }) { c ->
+                                        CollectionTile(c, onClick = { actions.onOpenCollection(c.id) }, onFocused = { focusedArt = c.coverArtUrls.firstOrNull() })
+                                    }
                                 }
                             }
                         }
@@ -314,9 +324,12 @@ private fun SearchField(
         horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         Icon(Icons.Rounded.Search, contentDescription = null, tint = CrateColors.TextSecondary, modifier = Modifier.size(26.dp))
+        // The caret is tracked here so the D-pad knows when it's at an end and can leave the field.
+        var field by remember { mutableStateOf(TextFieldValue(query, TextRange(query.length))) }
+        val shown = if (field.text == query) field else TextFieldValue(query, TextRange(query.length))
         BasicTextField(
-            value = query,
-            onValueChange = onQueryChange,
+            value = shown,
+            onValueChange = { field = it; if (it.text != query) onQueryChange(it.text) },
             singleLine = true,
             textStyle = MaterialTheme.typography.titleLarge.copy(color = CrateColors.Text),
             cursorBrush = SolidColor(CrateColors.Focus),
@@ -326,6 +339,7 @@ private fun SearchField(
                 .weight(1f)
                 .focusRequester(fieldFocus)
                 .onFocusChanged { focused = it.isFocused }
+                .dpadLeavesTextField(text = { shown.text }, selection = { shown.selection })
                 .semantics { contentDescription = "Search games" },
             decorationBox = { inner ->
                 Box(contentAlignment = Alignment.CenterStart) {
@@ -353,15 +367,17 @@ private fun SearchField(
 private fun Recent(recent: List<String>, onRecent: (String) -> Unit, onClear: () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         SectionLabel("Recent", Modifier.padding(horizontal = Edge))
-        LazyRow(
-            contentPadding = PaddingValues(horizontal = Edge, vertical = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            items(recent, key = { it }) { q ->
-                FilterPill(label = q, count = null, onClick = { onRecent(q) }, role = Role.Button, a11yLabel = "Search for $q")
-            }
-            item(key = "clear") {
-                FilterPill(label = "Clear history", count = null, onClick = onClear, role = Role.Button)
+        ShelfScroll(edge = Edge) {
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = Edge, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                items(recent, key = { it }) { q ->
+                    FilterPill(label = q, count = null, onClick = { onRecent(q) }, role = Role.Button, a11yLabel = "Search for $q")
+                }
+                item(key = "clear") {
+                    FilterPill(label = "Clear history", count = null, onClick = onClear, role = Role.Button)
+                }
             }
         }
     }

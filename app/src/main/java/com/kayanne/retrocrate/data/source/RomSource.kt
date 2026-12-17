@@ -68,6 +68,16 @@ data class ResolvedDownload(
     // Extra request headers the host needs for the actual file fetch (e.g. Vimm's requires a
     // Referer pointing back at the vault page or it serves an error instead of the ROM).
     val headers: Map<String, String> = emptyMap(),
+    // The rest of a multi-volume set when this file is its first volume (Game.part1.rar → part2, …).
+    // The coordinator downloads them all and opens them as one archive.
+    val moreVolumes: List<ResolvedDownload> = emptyList(),
+    // How many connections the host lets one person use for this file. Above 1, the file is fetched
+    // in parallel parts (when the host serves byte ranges), which is most of the speed on hosts that
+    // cap each connection. 1 for hosts that allow one download per person.
+    val connections: Int = 1,
+    // Whether a few seconds of test download is harmless here. False where even a short test would
+    // count as a download (a host allowing one at a time); its speed is then judged from past ones.
+    val speedTestable: Boolean = true,
 )
 
 fun Game.toResolveQuery(): ResolveQuery {
@@ -81,8 +91,10 @@ fun Game.toResolveQuery(): ResolveQuery {
     )
 }
 
+private val PAREN_GROUP = Regex("\\(([^)]*)\\)")
+
 private fun regionFromFilename(filename: String): String {
-    val parens = Regex("\\(([^)]*)\\)").findAll(filename).map { it.groupValues[1] }.toList()
+    val parens = PAREN_GROUP.findAll(filename).map { it.groupValues[1] }.toList()
     val region = parens.firstOrNull { group ->
         group.split(',').map { it.trim().lowercase() }.any { it in KNOWN_REGIONS }
     }

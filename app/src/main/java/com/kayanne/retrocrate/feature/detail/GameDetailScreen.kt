@@ -1,5 +1,7 @@
 package com.kayanne.retrocrate.feature.detail
 
+import com.kayanne.retrocrate.core.ui.scrollsToEndOnDown
+import com.kayanne.retrocrate.core.ui.scrollsToTopOnFocus
 import android.net.Uri
 import android.view.KeyEvent as AndroidKeyEvent
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -14,6 +16,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -26,6 +29,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -37,6 +41,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -68,6 +73,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -96,6 +103,9 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil3.compose.AsyncImage
+import coil3.request.allowHardware
+import coil3.BitmapImage
+import androidx.compose.ui.graphics.painter.ColorPainter
 import coil3.request.ImageRequest
 import coil3.request.crossfade
 import com.kayanne.retrocrate.core.designsystem.CrateColors
@@ -135,6 +145,7 @@ fun GameDetailScreen(
     val picker by viewModel.picker.collectAsStateWithLifecycle()
     val isWishlisted by viewModel.isWishlisted.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
+    val pageScroll = rememberScrollState()
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
 
@@ -221,12 +232,14 @@ fun GameDetailScreen(
                     }
                 },
                 onScreenshotClick = { index -> screenshotViewerIndex = index },
+                onScreenshotUnusable = viewModel::onScreenshotUnusable,
                 onMoreDownloads = viewModel::onMoreDownloads,
                 onCancelExtra = viewModel::onCancelExtra,
+                pageScroll = pageScroll,
             )
         }
 
-        BackButton(onBack = onBack, modifier = Modifier.align(Alignment.TopStart))
+        BackButton(onBack = onBack, modifier = Modifier.align(Alignment.TopStart).scrollsToTopOnFocus(pageScroll))
         ControllerHints(
             hints = listOf(Hint("A", "Select"), Hint("X", if (isWishlisted) "Unwishlist" else "Wishlist"), Hint("B", "Back")),
             modifier = Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.navigationBars),
@@ -241,6 +254,8 @@ fun GameDetailScreen(
         onCandidateSelected = { viewModel.onCandidateSelected(it, context) },
         onNxbrewGameSelected = viewModel::onNxbrewGameSelected,
         onNxbrewFileSelected = viewModel::onNxbrewFileSelected,
+        onAvailabilitySelected = viewModel::onAvailabilitySelected,
+        onTestSpeeds = viewModel::onTestSpeeds,
         onBack = viewModel::onBackToSources,
         onBackFromFiles = viewModel::onBackFromNxbrewFiles,
         onDismiss = viewModel::onDismissPicker,
@@ -248,11 +263,16 @@ fun GameDetailScreen(
     )
 
     (picker as? DownloadPicker.Unlock)?.let { unlock ->
-        LinkUnlockDialog(
-            shortenerUrl = unlock.shortenerUrl,
-            onCaptured = { url -> viewModel.onHosterCaptured(url, context) },
-            onDismiss = viewModel::onUnlockCancelled,
-        )
+        // Keyed on the link so each volume's ad page gets a fresh WebView.
+        androidx.compose.runtime.key(unlock.current) {
+            LinkUnlockDialog(
+                shortenerUrl = unlock.current,
+                step = unlock.step,
+                steps = unlock.steps,
+                onCaptured = { url -> viewModel.onHosterCaptured(url, context) },
+                onDismiss = viewModel::onUnlockCancelled,
+            )
+        }
     }
 
     (picker as? DownloadPicker.WebPage)?.let { page ->
@@ -287,6 +307,8 @@ internal fun GamePage(
     onOpenDownloads: () -> Unit,
     onOpenUrl: (String) -> Unit,
     onScreenshotClick: (Int) -> Unit,
+    onScreenshotUnusable: (String) -> Unit = {},
+    pageScroll: ScrollState = rememberScrollState(),
     onMoreDownloads: () -> Unit = {},
     onCancelExtra: (String) -> Unit = {},
 ) {
@@ -295,7 +317,10 @@ internal fun GamePage(
     // Controller users land on the primary action.
     LaunchedEffect(game.id) { runCatching { installFocus.requestFocus() } }
 
-    Box(Modifier.fillMaxSize()) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        // The box art scales with the screen's height (a third of it, at most 150dp), so a short
+        // phone screen still shows the Install button without scrolling.
+        val artHeight = minOf(150.dp, maxHeight * 0.32f)
         // The first shot is usually the title screen: the most iconic, least HUD noise.
         val backdrop = state.screenshots.firstOrNull() ?: game.heroArtUrl
         AmbientBackdrop(imageUrl = backdrop ?: game.boxArtUrl, sharp = backdrop != null)
@@ -307,10 +332,11 @@ internal fun GamePage(
                 // The scroll area starts below the Back button: if it ran under it, D-pad Down from
                 // Back would find nothing "below" and focus would stay stuck on Back.
                 .padding(top = 60.dp)
-                .verticalScroll(rememberScrollState())
+                .scrollsToEndOnDown(pageScroll)
+                .verticalScroll(pageScroll)
                 .padding(start = 40.dp, top = 4.dp, bottom = 56.dp), // no end padding: the media shelf bleeds off the edge
         ) {
-            Box(Modifier.padding(end = 40.dp)) { Header(game) }
+            Box(Modifier.padding(end = 40.dp)) { Header(game, artHeight) }
             Spacer(Modifier.height(22.dp))
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 InstallControl(
@@ -335,6 +361,16 @@ internal fun GamePage(
                     SourceNote(state, modifier = Modifier.padding(start = 6.dp))
                 }
             }
+            // Where it's coming from, under the progress bar. Kept out of the row above so the
+            // buttons beside the bar stay on one line with it.
+            (state.downloadState as? DownloadState.InProgress)?.source?.let { source ->
+                Text(
+                    "From $source",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = CrateColors.TextSecondary,
+                    modifier = Modifier.padding(start = 24.dp, top = 6.dp),
+                )
+            }
             if (state.extras.isNotEmpty()) {
                 Spacer(Modifier.height(18.dp))
                 ExtraDownloads(state.extras, onCancel = onCancelExtra, modifier = Modifier.padding(end = 40.dp))
@@ -348,6 +384,7 @@ internal fun GamePage(
                     trailerUrl = state.trailerUrl,
                     onOpenUrl = onOpenUrl,
                     onScreenshotClick = onScreenshotClick,
+                    onUnusable = onScreenshotUnusable,
                     modifier = Modifier.weight(0.55f),
                 )
             }
@@ -356,12 +393,12 @@ internal fun GamePage(
 }
 
 @Composable
-private fun Header(game: Game) {
+private fun Header(game: Game, artHeight: androidx.compose.ui.unit.Dp) {
     Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(24.dp)) {
         // The box, in its real shape.
         Box(
             Modifier
-                .height(150.dp)
+                .height(artHeight)
                 .aspectRatio(game.platform.style.boxRatio)
                 .clip(RoundedCornerShape(10.dp))
                 .background(CrateColors.Surface)
@@ -394,12 +431,26 @@ private fun InstallControl(
     onOpenDownloads: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val phase = state.phase()
+    // Install becomes the progress pill (and later "On your device"): the button that held the
+    // D-pad selection goes away, and the selection would go with it, leaving the controller on
+    // nothing. When this control had the selection, it moves to whatever replaces the button.
+    var holdsFocus by remember { mutableStateOf(false) }
+    val requesters = remember { mutableMapOf<Phase, FocusRequester>() }
+    fun requesterFor(p: Phase) = requesters.getOrPut(p) { FocusRequester() }
+    LaunchedEffect(phase) {
+        if (holdsFocus) {
+            withFrameNanos { } // the new content is laid out and can take focus
+            runCatching { requesterFor(phase).requestFocus() }
+        }
+    }
     AnimatedContent(
-        targetState = state.phase(),
+        targetState = phase,
         transitionSpec = { fadeIn() togetherWith fadeOut() },
         label = "install",
-        modifier = modifier,
+        modifier = modifier.onFocusChanged { holdsFocus = it.hasFocus },
     ) { phase ->
+        val take = Modifier.focusRequester(requesterFor(phase))
         when (phase) {
             Phase.Idle -> CrateButton(
                 text = "Install",
@@ -407,6 +458,7 @@ private fun InstallControl(
                 style = CrateButtonStyle.Go,
                 large = true,
                 onClick = onInstall,
+                modifier = take,
             )
             Phase.Failed -> CrateButton(
                 text = "Try again",
@@ -414,6 +466,7 @@ private fun InstallControl(
                 style = CrateButtonStyle.Go,
                 large = true,
                 onClick = onInstall,
+                modifier = take,
             )
             Phase.Done -> CrateButton(
                 text = "On your device",
@@ -421,9 +474,10 @@ private fun InstallControl(
                 detail = "Ready for your launcher",
                 large = true,
                 onClick = onOpenDownloads,
+                modifier = take,
             )
             Phase.Active -> Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                ProgressPill(state, onClick = onOpenDownloads)
+                ProgressPill(state, onClick = onOpenDownloads, modifier = take)
                 CrateIconButton(icon = Icons.Rounded.Stop, label = "Stop download", onClick = onStop, large = true)
             }
         }
@@ -465,39 +519,45 @@ private fun ExtraRow(extra: ExtraDownload, onCancel: () -> Unit) {
         )
         DownloadState.NotStarted -> Triple(Icons.Rounded.Download, CrateColors.TextSecondary, "")
     }
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(CrateColors.Surface.copy(alpha = 0.72f))
-            .padding(start = 14.dp, end = 6.dp)
-            .heightIn(min = 48.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Icon(icon, null, tint = tint, modifier = Modifier.size(20.dp))
-        Text(
-            extra.label,
-            style = MaterialTheme.typography.titleSmall,
-            color = CrateColors.Text,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f, fill = false),
-        )
-        Text(
-            status,
-            style = MaterialTheme.typography.bodySmall,
-            color = if (state is DownloadState.Failed) CrateColors.Danger else CrateColors.TextSecondary,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
-        )
+    // The bar is as long as what it says; Stop (or Dismiss) sits beside it, as it does beside the
+    // game's own progress bar.
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(
+            modifier = Modifier
+                .weight(1f, fill = false)
+                .clip(RoundedCornerShape(12.dp))
+                .background(CrateColors.Surface.copy(alpha = 0.72f))
+                .padding(horizontal = 14.dp)
+                .heightIn(min = 48.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Icon(icon, null, tint = tint, modifier = Modifier.size(20.dp))
+            Text(
+                extra.label,
+                style = MaterialTheme.typography.titleSmall,
+                color = CrateColors.Text,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
+            )
+            if (status.isNotEmpty()) {
+                Text(
+                    status,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (state is DownloadState.Failed) CrateColors.Danger else CrateColors.TextSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+            }
+        }
         when (state) {
             is DownloadState.Queued, is DownloadState.Preparing, is DownloadState.InProgress ->
                 CrateIconButton(icon = Icons.Rounded.Stop, label = "Stop ${extra.label}", onClick = onCancel)
             is DownloadState.Failed ->
                 CrateIconButton(icon = Icons.Rounded.Close, label = "Dismiss ${extra.label}", onClick = onCancel)
-            else -> Spacer(Modifier.height(48.dp))
+            else -> Unit
         }
     }
 }
@@ -516,7 +576,7 @@ private fun DownloadState.phase() = when (this) {
 }
 
 @Composable
-private fun ProgressPill(state: DownloadState, onClick: () -> Unit) {
+private fun ProgressPill(state: DownloadState, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val fraction: Float? = when (state) {
         is DownloadState.InProgress -> state.bytesTotal?.takeIf { it > 0 }?.let { state.bytesDone.toFloat() / it }
         is DownloadState.Preparing -> state.progress
@@ -535,7 +595,7 @@ private fun ProgressPill(state: DownloadState, onClick: () -> Unit) {
     val animated by animateFloatAsState(fraction ?: 0f, crateSpring(), label = "progress")
     val interaction = remember { MutableInteractionSource() }
     Box(
-        modifier = Modifier
+        modifier = modifier
             .crateFocus(shape = CircleShape, glow = CrateColors.GoLight, interactionSource = interaction)
             .height(56.dp)
             .width(320.dp)
@@ -632,33 +692,68 @@ private fun Media(
     trailerUrl: String,
     onOpenUrl: (String) -> Unit,
     onScreenshotClick: (Int) -> Unit,
+    onUnusable: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     if (screenshots.isEmpty() && trailerUrl.isBlank()) return
     Box(modifier) {
+            // The selected shot grows and wears a ring, which needs room on every side or the row
+            // cuts it off. The row reaches into the gap on its left for that room, so the first shot
+            // still lines up where it did.
             LazyRow(
+                modifier = Modifier.offset(x = -FocusRoom),
                 horizontalArrangement = Arrangement.spacedBy(14.dp),
-                contentPadding = PaddingValues(start = 4.dp, end = 40.dp, top = 8.dp, bottom = 8.dp),
+                contentPadding = PaddingValues(start = FocusRoom + 4.dp, end = 40.dp, top = 12.dp, bottom = 12.dp),
             ) {
                 itemsIndexed(screenshots, key = { _, url -> url }) { index, url ->
                     val interaction = remember { MutableInteractionSource() }
                     AsyncImage(
-                        model = ImageRequest.Builder(LocalContext.current).data(url).crossfade(true).build(),
+                        // Software bitmaps, so a loaded shot can be checked for being blank.
+                        model = ImageRequest.Builder(LocalContext.current).data(url).crossfade(true).allowHardware(false).build(),
                         contentDescription = "$title screenshot ${index + 1}",
                         contentScale = ContentScale.Crop,
                         filterQuality = FilterQuality.None, // keep the pixels crisp
+                        // While it loads the tile is a quiet card, not a black hole that reads as broken.
+                        placeholder = ColorPainter(CrateColors.SurfaceRaised),
+                        onError = { onUnusable(url) },
+                        onSuccess = { state ->
+                            if (isBlankImage((state.result.image as? BitmapImage)?.bitmap)) onUnusable(url)
+                        },
                         modifier = Modifier
                             .height(140.dp)
                             .aspectRatio(4f / 3f)
                             .crateFocus(interactionSource = interaction)
                             .clip(RoundedCornerShape(10.dp))
-                            .background(Color.Black)
+                            .background(CrateColors.SurfaceRaised)
                             .clickable(interactionSource = interaction, indication = null, role = Role.Image) { onScreenshotClick(index) },
                     )
                 }
                 if (trailerUrl.isNotBlank()) item(key = "trailer") { TrailerTile(onClick = { onOpenUrl(trailerUrl) }) }
             }
     }
+}
+
+private val FocusRoom = 14.dp
+
+/**
+ * True when a picture carries nothing to look at: almost black, or one flat colour all over (a
+ * placeholder frame). Checked on a grid of samples, so it costs next to nothing.
+ */
+internal fun isBlankImage(bitmap: android.graphics.Bitmap?): Boolean {
+    if (bitmap == null || bitmap.width == 0 || bitmap.height == 0) return false
+    if (bitmap.config == android.graphics.Bitmap.Config.HARDWARE) return false
+    val steps = 12
+    var lo = 255
+    var hi = 0
+    for (i in 0 until steps) for (j in 0 until steps) {
+        val x = (bitmap.width - 1) * i / (steps - 1)
+        val y = (bitmap.height - 1) * j / (steps - 1)
+        val c = bitmap.getPixel(x, y)
+        val luma = (299 * ((c shr 16) and 0xFF) + 587 * ((c shr 8) and 0xFF) + 114 * (c and 0xFF)) / 1000
+        if (luma < lo) lo = luma
+        if (luma > hi) hi = luma
+    }
+    return hi < 24 || hi - lo < 6
 }
 
 /** The trailer sits at the end of the media shelf, the same size as a shot, so it reads as media. */

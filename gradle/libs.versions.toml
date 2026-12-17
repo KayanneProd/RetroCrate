@@ -1,4 +1,5 @@
 [versions]
+profileinstaller = "1.4.1"
 agp = "9.2.1"
 kotlin = "2.2.10"
 
@@ -36,6 +37,7 @@ xz = "1.10"
 # Native 7-Zip engine (JNI) — the only way to decode RAR5, which modern Switch/Wii U releases use.
 # Built on 7-Zip 16.02 (reads RAR4 + RAR5). Routed only for .rar; the codecs above keep handling 7z/zip/tar.
 sevenzipjbinding = "Release-16.02-2.03"
+sevenzipjbindingDesktop = "16.02-2.01"
 
 # Imaging
 coil = "3.4.0"
@@ -52,6 +54,7 @@ junitVersion = "1.3.0"
 espressoCore = "3.7.0"
 
 [libraries]
+androidx-profileinstaller = { group = "androidx.profileinstaller", name = "profileinstaller", version.ref = "profileinstaller" }
 # AndroidX core
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
 androidx-lifecycle-runtime-ktx = { group = "androidx.lifecycle", name = "lifecycle-runtime-ktx", version.ref = "lifecycleRuntimeKtx" }
@@ -92,6 +95,8 @@ jsoup = { group = "org.jsoup", name = "jsoup", version.ref = "jsoup" }
 commons-compress = { group = "org.apache.commons", name = "commons-compress", version.ref = "commonsCompress" }
 xz = { group = "org.tukaani", name = "xz", version.ref = "xz" }
 sevenzipjbinding = { group = "com.github.omicronapps", name = "7-Zip-JBinding-4Android", version.ref = "sevenzipjbinding" }
+# The same engine built for desktop: lets unit tests open real archives on the JVM.
+sevenzipjbinding-desktop = { group = "net.sf.sevenzipjbinding", name = "sevenzipjbinding-all-platforms", version.ref = "sevenzipjbindingDesktop" }
 
 # Imaging
 coil-compose = { group = "io.coil-kt.coil3", name = "coil-compose", version.ref = "coil" }

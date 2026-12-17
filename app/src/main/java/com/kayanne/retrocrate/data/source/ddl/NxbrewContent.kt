@@ -28,5 +28,9 @@ data class NxbrewFile(
     val variantLabel: String,
     val region: String?,
     val host: String,
-    val ouoUrl: String,
-)
+    // The ad-shortener links for this download, in order. One for most games; a big game split into
+    // volumes (Part1, Part2, …) has one per volume, all needed.
+    val ouoUrls: List<String>,
+) {
+    val ouoUrl: String get() = ouoUrls.first()
+}

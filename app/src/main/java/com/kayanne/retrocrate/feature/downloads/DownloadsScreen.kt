@@ -1,5 +1,7 @@
 package com.kayanne.retrocrate.feature.downloads
 
+import com.kayanne.retrocrate.core.ui.scrollsToEndOnDown
+import com.kayanne.retrocrate.core.ui.scrollsToTopOnFocus
 import com.kayanne.retrocrate.data.download.DownloadKeys
 import android.net.Uri
 import android.text.format.DateUtils
@@ -102,10 +104,12 @@ internal fun DownloadsContent(
     Box(Modifier.fillMaxSize().background(CrateColors.Bg)) {
         AmbientBackdrop(imageUrl = state.current?.game?.boxArtUrl, sharp = false)
 
+        val pageScroll = rememberScrollState()
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .verticalScroll(rememberScrollState())
+                .scrollsToEndOnDown(pageScroll)
+                .verticalScroll(pageScroll)
                 .windowInsetsPadding(WindowInsets.safeDrawing)
                 .padding(start = 40.dp, end = 40.dp, top = 64.dp, bottom = 72.dp),
             verticalArrangement = Arrangement.spacedBy(28.dp),
@@ -143,7 +147,7 @@ internal fun DownloadsContent(
             }
         }
 
-        BackButton(onBack = onBack, modifier = Modifier.align(Alignment.TopStart))
+        BackButton(onBack = onBack, modifier = Modifier.align(Alignment.TopStart).scrollsToTopOnFocus(pageScroll))
         ControllerHints(
             hints = listOf(Hint("A", "Select"), Hint("B", "Back")),
             modifier = Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.navigationBars),
@@ -164,6 +168,7 @@ private fun CurrentCard(row: DownloadRow, onStop: () -> Unit, onOpen: () -> Unit
     val rate = rememberTransferRate(row.game.id, done)
     val overline = when (state) {
         is DownloadState.Preparing -> state.message
+        is DownloadState.InProgress -> state.source?.let { "Downloading from $it" } ?: "Downloading"
         else -> "Downloading"
     }
     val interaction = remember { MutableInteractionSource() }
@@ -334,7 +339,8 @@ private fun UpNextRow(row: DownloadRow, onOpen: () -> Unit, onRetry: () -> Unit,
         }
         else -> {
             val status = when (s) {
-                is DownloadState.InProgress -> s.bytesTotal?.takeIf { it > 0 }?.let { "${(s.bytesDone * 100 / it)}%" } ?: formatBytes(s.bytesDone)
+                is DownloadState.InProgress -> (s.bytesTotal?.takeIf { it > 0 }?.let { "${(s.bytesDone * 100 / it)}%" } ?: formatBytes(s.bytesDone)) +
+                    (s.source?.let { " from $it" } ?: "")
                 is DownloadState.Preparing -> s.message
                 else -> ""
             }

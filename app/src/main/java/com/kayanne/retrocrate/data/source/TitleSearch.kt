@@ -9,13 +9,21 @@ package com.kayanne.retrocrate.data.source
 // "Yoshi's Crafted World", and so should the half-typed "yoshi craft".
 object TitleSearch {
 
-    fun normalize(raw: String): String =
-        raw.lowercase()
-            .replace("&", " and ")
-            .replace(Regex("['’`]"), "")
-            .replace(Regex("[^a-z0-9]+"), " ")
-            .trim()
-            .replace(Regex("\\s+"), " ")
+    private val APOSTROPHES = Regex("['’`]")
+    private val NON_ALNUM = Regex("[^a-z0-9]+")
+
+    // Each keystroke scores every title in the catalog, so a title's normalized form is kept.
+    private val normalized = java.util.concurrent.ConcurrentHashMap<String, String>()
+    private const val NORMALIZED_CAP = 200_000
+
+    fun normalize(raw: String): String {
+        normalized[raw]?.let { return it }
+        // Runs of anything else become one space, so no doubled spaces remain.
+        val result = NON_ALNUM.replace(APOSTROPHES.replace(raw.lowercase().replace("&", " and "), ""), " ").trim()
+        if (normalized.size >= NORMALIZED_CAP) normalized.clear()
+        normalized[raw] = result
+        return result
+    }
 
     // 0.0 = irrelevant, 1.0 = exact. Tiers, strongest first:
     //  exact normalized match → prefix → word-boundary phrase → substring → all query words present

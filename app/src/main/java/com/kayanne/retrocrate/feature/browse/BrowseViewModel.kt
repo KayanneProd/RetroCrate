@@ -44,18 +44,15 @@ class BrowseViewModel(
                 "platform" -> {
                     val platform = runCatching { Platform.valueOf(route.value) }.getOrNull()
                     BrowseUiState(
-                        title = platform?.displayName ?: route.value,
+                        title = titleFor(route.kind, route.value),
                         games = games
                             .filter { it.platform == platform }
                             .sortedBy { it.title.lowercase() },
                     )
                 }
                 "collection" -> {
-                    val name = repository.collections.value
-                        .find { it.id == route.value }?.name
-                        ?: route.value.replaceFirstChar { it.uppercase() }
                     BrowseUiState(
-                        title = name,
+                        title = titleFor(route.kind, route.value),
                         // Members in series order — by actual release date, oldest first — so a
                         // franchise reads chronologically and the user can pick where to start.
                         games = repository.collectionMembers(route.value)
@@ -66,7 +63,7 @@ class BrowseViewModel(
                     )
                 }
                 else -> BrowseUiState(title = route.value, games = emptyList())
-            }
+            }.copy(loaded = true)
         }
         .flowOn(Dispatchers.Default)
 
@@ -83,7 +80,19 @@ class BrowseViewModel(
             // Series order is release order, so the first one you don't have is the next to get.
             nextToGet = base.games.firstOrNull { it.id !in owned },
         )
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), BrowseUiState())
+    }.stateIn(
+        viewModelScope,
+        SharingStarted.WhileSubscribed(5_000),
+        // The page's title is known straight away; its games follow once they're worked out.
+        BrowseUiState(title = titleFor(route.kind, route.value)),
+    )
+
+    private fun titleFor(kind: String, value: String): String = when (kind) {
+        "platform" -> runCatching { Platform.valueOf(value) }.getOrNull()?.displayName ?: value
+        "collection" -> repository.collections.value.find { it.id == value }?.name
+            ?: value.replaceFirstChar { it.uppercase() }
+        else -> value
+    }
 
     fun onToggleSaved() {
         val id = uiState.value.collectionId ?: return
@@ -100,6 +109,8 @@ private const val NEW_LIMIT = 300
 data class BrowseUiState(
     val title: String = "",
     val games: List<Game> = emptyList(),
+    // False until the list is worked out, so the page doesn't claim "0 games" while it loads.
+    val loaded: Boolean = false,
     // Collection pages only.
     val collectionId: String? = null,
     val isSaved: Boolean = false,

@@ -26,9 +26,9 @@ android {
         applicationId = "com.kayanne.retrocrate"
         minSdk = 24
         targetSdk = 36
-        versionCode = 13
+        versionCode = 31
         // The release workflow appends "-nightly.<run>+<sha>" to nightly builds.
-        versionName = "2.1.0-beta.8" + (System.getenv("RC_VERSION_SUFFIX") ?: "")
+        versionName = "2.2.0" + (System.getenv("RC_VERSION_SUFFIX") ?: "")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -55,6 +55,8 @@ android {
             // Personal app, never on the Play Store. Sign release with the debug key so it installs
             // as an in-place update over the debug builds already on the device (same signature).
             signingConfig = signingConfigs.getByName(if (ciKeystore != null) "ci" else "debug")
+            // R8 stays off: beta.9 turned it on and the app crashed at launch on the device, with
+            // no emulator here to find out why. Speed comes from profileinstaller instead (below).
             isMinifyEnabled = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
@@ -73,9 +75,9 @@ android {
     testOptions {
         // Robolectric needs merged resources (fonts, raw sounds) for the screenshot renders.
         unitTests.isIncludeAndroidResources = true
-        // Forward -Droborazzi.test.record=true (and RC_ART_DIR) from the Gradle command line.
+        // Forward -Droborazzi.test.record=true, -DupdateManifest (and RC_ART_DIR) from the Gradle command line.
         unitTests.all { test ->
-            System.getProperties().stringPropertyNames().filter { it.startsWith("roborazzi.") }
+            System.getProperties().stringPropertyNames().filter { it.startsWith("roborazzi.") || it == "updateManifest" }
                 .forEach { test.systemProperty(it, System.getProperty(it)) }
             System.getenv("RC_ART_DIR")?.let { test.environment("RC_ART_DIR", it) }
         }
@@ -89,6 +91,9 @@ dependencies {
 
     // AndroidX core
     implementation(libs.androidx.core.ktx)
+    // Installs the baseline profiles Compose and the other AndroidX libraries ship, so a sideloaded
+    // APK gets them compiled ahead of time instead of running interpreted for its first sessions.
+    implementation(libs.androidx.profileinstaller)
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
@@ -136,6 +141,7 @@ dependencies {
 
     // Test
     testImplementation(libs.junit)
+    testImplementation(libs.sevenzipjbinding.desktop) // native 7-Zip for the JVM, to test multi-volume sets
     testImplementation(libs.robolectric)
     testImplementation(libs.roborazzi)
     testImplementation(libs.roborazzi.compose)

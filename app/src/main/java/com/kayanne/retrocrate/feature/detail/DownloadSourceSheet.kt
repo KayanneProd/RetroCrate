@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -67,6 +68,7 @@ import com.kayanne.retrocrate.core.ui.ControllerHints
 import com.kayanne.retrocrate.core.ui.CrateButton
 import com.kayanne.retrocrate.core.ui.Hint
 import com.kayanne.retrocrate.core.ui.UiSounds
+import androidx.compose.material.icons.rounded.Speed
 import com.kayanne.retrocrate.core.ui.crateFocus
 import com.kayanne.retrocrate.data.source.DownloadCandidate
 import com.kayanne.retrocrate.data.source.ddl.NxbrewFile
@@ -85,6 +87,8 @@ fun DownloadSourceSheet(
     onCandidateSelected: (DownloadCandidate) -> Unit,
     onNxbrewGameSelected: (NxbrewGame) -> Unit,
     onNxbrewFileSelected: (NxbrewFile) -> Unit,
+    onAvailabilitySelected: (String) -> Unit = {},
+    onTestSpeeds: () -> Unit = {},
     onBack: () -> Unit,
     onBackFromFiles: () -> Unit,
     onDismiss: () -> Unit,
@@ -93,7 +97,8 @@ fun DownloadSourceSheet(
     // Hidden shows nothing; Unlock is its own full-screen WebView dialog.
     if (state is DownloadPicker.Hidden || state is DownloadPicker.Unlock || state is DownloadPicker.WebPage) return
     val stepBack: () -> Unit = when (state) {
-        is DownloadPicker.Candidates, is DownloadPicker.Empty, is DownloadPicker.NxbrewGames -> onBack
+        is DownloadPicker.Candidates, is DownloadPicker.Empty, is DownloadPicker.NxbrewGames,
+        is DownloadPicker.Availability -> onBack
         is DownloadPicker.NxbrewFiles -> onBackFromFiles
         else -> onDismiss
     }
@@ -109,6 +114,8 @@ fun DownloadSourceSheet(
             onCandidateSelected = onCandidateSelected,
             onNxbrewGameSelected = onNxbrewGameSelected,
             onNxbrewFileSelected = onNxbrewFileSelected,
+            onAvailabilitySelected = onAvailabilitySelected,
+            onTestSpeeds = onTestSpeeds,
             onStepBack = stepBack,
             onDismiss = onDismiss,
         )
@@ -127,6 +134,8 @@ internal fun SourceSheetContent(
     onNxbrewFileSelected: (NxbrewFile) -> Unit,
     onStepBack: () -> Unit,
     onDismiss: () -> Unit,
+    onAvailabilitySelected: (String) -> Unit = {},
+    onTestSpeeds: () -> Unit = {},
 ) {
     val reduce = reduceMotion()
     val shown = remember { MutableTransitionState(false).apply { targetState = true } }
@@ -165,6 +174,8 @@ internal fun SourceSheetContent(
                 onNxbrewGameSelected = onNxbrewGameSelected,
                 onNxbrewFileSelected = onNxbrewFileSelected,
                 onStepBack = onStepBack,
+                onAvailabilitySelected = onAvailabilitySelected,
+                onTestSpeeds = onTestSpeeds,
             )
         }
     }
@@ -182,6 +193,8 @@ internal fun SourcePanel(
     onNxbrewFileSelected: (NxbrewFile) -> Unit,
     onStepBack: () -> Unit,
     modifier: Modifier = Modifier,
+    onAvailabilitySelected: (String) -> Unit = {},
+    onTestSpeeds: () -> Unit = {},
 ) {
     val first = remember { FocusRequester() }
     // Each step lands focus on its first choice, so A always does the obvious thing.
@@ -190,7 +203,9 @@ internal fun SourcePanel(
 
     Column(
         modifier
-            .width(480.dp)
+            // At most 480dp, never wider than the screen it's on.
+            .widthIn(max = 480.dp)
+            .fillMaxWidth()
             .fillMaxHeight()
             .background(CrateColors.Surface)
             .pointerInput(Unit) { detectTapGestures { } } // eat taps so they don't reach the scrim (not focusable)
@@ -213,9 +228,10 @@ internal fun SourcePanel(
                 is DownloadPicker.Sources -> SourcesStep(state.sources, state.hint, onAuto, onSourceSelected, first, extra = state.extra)
                 is DownloadPicker.Loading -> LoadingStep(state.source, first, onStepBack)
                 is DownloadPicker.Candidates -> CandidatesStep(state.source, state.items, onCandidateSelected, onStepBack, first)
-                is DownloadPicker.NxbrewGames -> NxbrewGamesStep(state.games, onNxbrewGameSelected, onStepBack, first)
-                is DownloadPicker.NxbrewFiles -> NxbrewFilesStep(state.game, state.files, onNxbrewFileSelected, onStepBack, first)
-                is DownloadPicker.Empty -> EmptyStep(state.source, onStepBack, first)
+                is DownloadPicker.NxbrewGames -> NxbrewGamesStep(state.games, onNxbrewGameSelected, onStepBack, first, state.hint)
+                is DownloadPicker.NxbrewFiles -> NxbrewFilesStep(state.game, state.files, onNxbrewFileSelected, onStepBack, first, state.hint)
+                is DownloadPicker.Empty -> EmptyStep(state.source, state.unreachable, onStepBack, first)
+                is DownloadPicker.Availability -> AvailabilityStep(state, onAvailabilitySelected, onTestSpeeds, onStepBack, first)
             }
         }
         ControllerHints(
@@ -274,6 +290,107 @@ private fun SourcesStep(
     }
 }
 
+/**
+ * Auto's list: every source, filling in as each answers. A found source is a row to pick; one
+ * still checking shows a spinner; one without the game is dimmed and can't be picked. Speeds are
+ * shown when known (measured now, or "earlier" from past downloads), and the fastest is marked.
+ */
+@Composable
+private fun AvailabilityStep(
+    state: DownloadPicker.Availability,
+    onSelect: (String) -> Unit,
+    onTestSpeeds: () -> Unit,
+    onStepBack: () -> Unit,
+    first: FocusRequester,
+) {
+    val checking = state.checks.count { it.status == SourceCheck.Status.CHECKING }
+    // The selection starts on Back (rows still checking can't be picked) and moves to the first
+    // source that has the game as soon as one answers.
+    val firstFound = state.checks.firstOrNull { it.status == SourceCheck.Status.FOUND }?.source
+    val foundFocus = remember { FocusRequester() }
+    LaunchedEffect(firstFound != null) { if (firstFound != null) runCatching { foundFocus.requestFocus() } }
+    BackHeader(
+        "Where from?",
+        if (checking > 0) "Checking every source for this game…" else "Pick where to download from.",
+        onStepBack,
+        backModifier = Modifier.focusRequester(first),
+    )
+    LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 6.dp)) {
+        state.checks.forEach { check ->
+            item(key = check.source) {
+                CheckRow(check, fastest = state.fastest == check.source, onSelect, if (check.source == firstFound) Modifier.focusRequester(foundFocus) else Modifier)
+            }
+        }
+        item(key = "test") {
+            Column(Modifier.padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                CrateButton(
+                    text = if (state.testing) "Testing…" else "Test speeds",
+                    icon = Icons.Rounded.Speed,
+                    onClick = onTestSpeeds,
+                    enabled = state.anyTestable && !state.testing,
+                )
+                Text(
+                    "A speed test downloads a few seconds of the file from each source. NXBrew can't be tested: " +
+                        "its files open through an ad page first. Vimm's Lair allows one download at a time, so its " +
+                        "speed comes from your past downloads.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = CrateColors.TextSecondary,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun CheckRow(check: SourceCheck, fastest: Boolean, onSelect: (String) -> Unit, modifier: Modifier = Modifier) {
+    val found = check.status == SourceCheck.Status.FOUND
+    // Didn't answer: may still have it, so it stays a choice that asks again.
+    val retry = check.status == SourceCheck.Status.UNREACHABLE
+    val detail = when (check.status) {
+        SourceCheck.Status.CHECKING -> "Checking…"
+        SourceCheck.Status.UNREACHABLE -> "Didn't answer in time · Select to try again"
+        SourceCheck.Status.NOT_FOUND -> check.note ?: "Doesn't have it"
+        SourceCheck.Status.FOUND -> listOfNotNull(
+            check.sizeBytes?.let(::formatBytes),
+            when {
+                check.testing -> "testing…"
+                check.speed != null -> formatSpeed(check.speed) + if (check.speedFromPast) " earlier" else ""
+                else -> null
+            },
+            check.note,
+        ).joinToString(" · ").ifEmpty { "Has it" }
+    }
+    val content: @Composable RowScope.() -> Unit = {
+        Column(Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(check.source, style = MaterialTheme.typography.titleSmall, color = if (found || retry) CrateColors.Text else CrateColors.TextTertiary)
+                if (fastest) Text("FASTEST", style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.sp), color = CrateColors.GoLight)
+            }
+            Text(detail, style = MaterialTheme.typography.bodySmall, color = if (found || retry) CrateColors.TextSecondary else CrateColors.TextTertiary)
+        }
+        when {
+            check.status == SourceCheck.Status.CHECKING || check.testing ->
+                CircularProgressIndicator(color = CrateColors.Focus, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
+            found -> Chevron()
+        }
+    }
+    if (found || retry) {
+        ChoiceRow(onClick = { onSelect(check.source) }, a11y = "${check.source}, $detail", modifier = modifier, content = content)
+    } else {
+        // Not a choice (yet): no focus stop, so the D-pad skips straight to the sources that have it.
+        Row(
+            modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 10.dp)
+                .semantics(mergeDescendants = true) { contentDescription = "${check.source}, $detail" },
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            content = content,
+        )
+    }
+}
+
+private fun formatSpeed(bytesPerSecond: Double): String =
+    if (bytesPerSecond >= 1_000_000) "%.1f MB/s".format(bytesPerSecond / 1_000_000) else "${(bytesPerSecond / 1_000).toInt()} KB/s"
+
 /** Auto is the commit action, so it wears the green. */
 @Composable
 private fun AutoRow(onAuto: () -> Unit, modifier: Modifier = Modifier) {
@@ -290,15 +407,15 @@ private fun AutoRow(onAuto: () -> Unit, modifier: Modifier = Modifier) {
                 UiSounds.play(UiSounds.Sound.Install)
                 onAuto()
             }
-            .semantics(mergeDescendants = true) { contentDescription = "Best match. Tries each source in order and downloads the best file." }
+            .semantics(mergeDescendants = true) { contentDescription = "Check every source. Shows which ones have this game, so you can pick one." }
             .padding(horizontal = 20.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         Icon(Icons.Rounded.Bolt, null, tint = CrateColors.OnGo, modifier = Modifier.size(26.dp))
         Column {
-            Text("Best match", style = MaterialTheme.typography.titleMedium, color = CrateColors.OnGo)
-            Text("Tries each source in order and takes the best file", style = MaterialTheme.typography.bodySmall, color = CrateColors.OnGo)
+            Text("Check every source", style = MaterialTheme.typography.titleMedium, color = CrateColors.OnGo)
+            Text("See which have this game, test their speed, pick one", style = MaterialTheme.typography.bodySmall, color = CrateColors.OnGo)
         }
     }
 }
@@ -346,8 +463,15 @@ private fun CandidatesStep(
 }
 
 @Composable
-private fun NxbrewGamesStep(games: List<NxbrewGame>, onGameSelected: (NxbrewGame) -> Unit, onStepBack: () -> Unit, first: FocusRequester) {
-    BackHeader("Which game?", "NXBrew listed more than one match.", onStepBack)
+private fun NxbrewGamesStep(
+    games: List<NxbrewGame>,
+    onGameSelected: (NxbrewGame) -> Unit,
+    onStepBack: () -> Unit,
+    first: FocusRequester,
+    hint: String? = null,
+) {
+    // [hint]: why this step opened by itself (Auto found no direct source).
+    BackHeader("Which game?", hint ?: "NXBrew listed more than one match.", onStepBack)
     LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 6.dp)) {
         games.forEachIndexed { i, game ->
             item(key = game.pageUrl) {
@@ -371,8 +495,10 @@ private fun NxbrewFilesStep(
     onFileSelected: (NxbrewFile) -> Unit,
     onStepBack: () -> Unit,
     first: FocusRequester,
+    hint: String? = null,
 ) {
-    BackHeader(game.title, "Base game, an update, or DLC. Each opens one ad page, then unlocks through debrid.", onStepBack)
+    val about = "Base game, an update, or DLC. Each opens an ad page, then unlocks through debrid."
+    BackHeader(game.title, hint?.let { "$it $about" } ?: about, onStepBack)
     // Only worth showing the region per group when the page actually offers more than one.
     val showRegion = files.map { it.region }.distinct().size > 1
     LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 6.dp)) {
@@ -400,11 +526,12 @@ private fun NxbrewFilesStep(
 }
 
 @Composable
-private fun EmptyStep(source: String, onStepBack: () -> Unit, first: FocusRequester) {
-    StepTitle("Nothing on $source")
+private fun EmptyStep(source: String, unreachable: Boolean, onStepBack: () -> Unit, first: FocusRequester) {
+    StepTitle(if (unreachable) "Couldn't reach $source" else "Nothing on $source")
     Spacer(Modifier.height(10.dp))
     Text(
-        "$source doesn't have a file for this game. Another source might.",
+        if (unreachable) "$source didn't answer in time, so it may still have this game. Its server is slow at times: try again in a minute, or pick another source."
+        else "$source doesn't have a file for this game. Another source might.",
         style = MaterialTheme.typography.bodyMedium,
         color = CrateColors.TextSecondary,
     )
@@ -413,10 +540,10 @@ private fun EmptyStep(source: String, onStepBack: () -> Unit, first: FocusReques
 }
 
 @Composable
-private fun BackHeader(title: String, subtitle: String?, onStepBack: () -> Unit) = Column {
+private fun BackHeader(title: String, subtitle: String?, onStepBack: () -> Unit, backModifier: Modifier = Modifier) = Column {
     val interaction = remember { MutableInteractionSource() }
     Row(
-        Modifier
+        backModifier
             .crateFocus(shape = RoundedCornerShape(10.dp), interactionSource = interaction, scaleOnFocus = 1.02f)
             .clip(RoundedCornerShape(10.dp))
             .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onStepBack)

@@ -1,0 +1,67 @@
+# Weekly: look up every catalog game on Wikipedia (30-day page views) and publish the result as
+# popularity.json on the `data` branch. The app downloads that one small file for "Popular now",
+# "Trending classics" and Featured, instead of making hundreds of requests on the device.
+name: Popularity
+
+on:
+  schedule:
+    - cron: "23 5 * * 1" # Mondays, 05:23 UTC
+  workflow_dispatch:
+  push:
+    paths:
+      - "tools/popularity/**"
+      - ".github/workflows/popularity.yml"
+      - ".github/scripts/publish-data.sh"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: popularity
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Test
+        run: python -I tools/popularity/test_build_popularity.py
+
+      - name: Look up popularity
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }} # reads libretro's public box-art lists
+        run: |
+          # The file published now, if any: a run that finds far fewer games than it (an outage, a
+          # rate limit) fails instead of replacing it.
+          curl -sfL -o previous.json "https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/data/popularity.json" || rm -f previous.json
+          python -I tools/popularity/build_popularity.py --out out/popularity.json --previous previous.json
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: popularity
+          path: out/popularity.json
+
+  # Only one job writes the data branch at a time: the weekly jobs all publish there.
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    concurrency:
+      group: data-branch
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: popularity
+          path: out
+      - name: Publish to the data branch
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: .github/scripts/publish-data.sh "Popularity, $(date -u +%Y-%m-%d)" out/popularity.json

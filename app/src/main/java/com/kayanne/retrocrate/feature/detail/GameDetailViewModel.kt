@@ -20,6 +20,7 @@ import com.kayanne.retrocrate.data.source.ddl.NxbrewFile
 import com.kayanne.retrocrate.data.source.ddl.NxbrewGame
 import com.kayanne.retrocrate.data.source.ddl.NxbrewSection
 import com.kayanne.retrocrate.data.source.ddl.NxbrewSource
+import com.kayanne.retrocrate.data.source.screenshots.GameScreenshots
 import com.kayanne.retrocrate.data.source.debrid.DebridRomSource
 import com.kayanne.retrocrate.data.source.ia.InternetArchiveSource
 import com.kayanne.retrocrate.data.source.toResolveQuery
@@ -27,7 +28,7 @@ import com.kayanne.retrocrate.data.source.vimms.VimmsDownloadSource
 import com.kayanne.retrocrate.data.source.vimms.VimmsPaths
 import com.kayanne.retrocrate.domain.model.DownloadState
 import com.kayanne.retrocrate.domain.model.Game
-import com.kayanne.retrocrate.domain.model.Platform
+import com.kayanne.retrocrate.domain.model.isSwitchFamily
 import com.kayanne.retrocrate.navigation.GameDetailRoute
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -37,8 +38,15 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.filterIsInstance
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.flow.update
+import com.kayanne.retrocrate.data.source.ResolvedDownload
+import com.kayanne.retrocrate.data.download.SourceSpeeds
+import com.kayanne.retrocrate.data.download.DownloadSourceResolver
 
 class GameDetailViewModel(
     savedStateHandle: SavedStateHandle,
@@ -52,12 +60,25 @@ class GameDetailViewModel(
     /** True once, the first time it's asked, when the screen was opened via an Install button. */
     fun consumeAutoInstall(): Boolean = autoInstallPending.also { autoInstallPending = false }
 
+    // Screenshots that turned out missing or blank (a guessed snapshot the host doesn't have, a
+    // black frame). Dropped from the page, so the shelf, the backdrop and the viewer only show real ones.
+    private val unusableShots = MutableStateFlow<Set<String>>(emptySet())
+
+    fun onScreenshotUnusable(url: String) {
+        unusableShots.value = unusableShots.value + url
+    }
+
+    // Screenshots looked up when the page opens, for a game whose catalog entry has none.
+    private val foundShots = MutableStateFlow<List<String>>(emptyList())
+    private val shotChanges = combine(unusableShots, foundShots) { unusable, found -> unusable to found }
+
     val uiState: StateFlow<GameDetailUiState> = combine(
         repository.observeGame(gameId),
         repository.status,
         DownloadCoordinator.downloads,
         DownloadHistoryStore.history,
-    ) { game, status, downloads, history ->
+        shotChanges,
+    ) { game, status, downloads, history, (unusable, found) ->
         val downloadState = downloads[gameId] ?: DownloadState.NotStarted
         when {
             game != null -> GameDetailUiState.Loaded(
@@ -65,7 +86,7 @@ class GameDetailViewModel(
                 downloadState = downloadState,
                 extras = extrasFor(game, downloads, history),
                 moreDownloadsLabel = moreDownloadsLabel(game, downloadState),
-                screenshots = screenshotsFor(game),
+                screenshots = screenshotsFor(game, found) - unusable,
                 trailerUrl = trailerUrlFor(game),
                 sourceNames = availableSources(game).map { it.first },
             )
@@ -95,7 +116,26 @@ class GameDetailViewModel(
 
     init {
         viewModelScope.launch { repository.ensureLoaded() }
+        // No screenshots in the catalog (Switch 2 games, many others): look some up for this game.
+        viewModelScope.launch {
+            val game = uiState.filterIsInstance<GameDetailUiState.Loaded>().first().game
+            if (game.screenshots.isEmpty()) foundShots.value = GameScreenshots.find(game)
+        }
+        // Reading a console's Internet Archive collections takes a while the first time each week;
+        // start while the player reads the page, so Install doesn't wait on it.
+        viewModelScope.launch(Dispatchers.IO) {
+            val game = uiState.filterIsInstance<GameDetailUiState.Loaded>().first().game
+            runCatching { InternetArchiveSource.warm(game.platform) }
+        }
+        // NXBrew answers slowly (tens of seconds a page right now); look the game up while the
+        // player reads, so the picker and Auto's list find it already there.
+        viewModelScope.launch(Dispatchers.IO) {
+            val game = uiState.filterIsInstance<GameDetailUiState.Loaded>().first().game
+            if (offersNxbrew(game)) runCatching { NxbrewSource.prefetch(game.title, game.platform) }
+        }
     }
+
+    private fun offersNxbrew(game: Game) = game.platform.isSwitchFamily && SettingsStore.debrid.value.anyConfigured
 
     // Sources offered for this game: Vimm's only where it actually vaults the platform; Debrid +
     // NXBrew only when a debrid key is configured (NXBrew needs debrid to unlock its file-host links,
@@ -103,7 +143,7 @@ class GameDetailViewModel(
     private fun availableSources(game: Game): List<Pair<String, RomSource>> = buildList {
         if (VimmsPaths.vaults(game.platform)) add("Vimm's Lair" to VimmsDownloadSource)
         if (SettingsStore.debrid.value.anyConfigured) add("Debrid" to DebridRomSource)
-        if (game.platform == Platform.SWITCH && SettingsStore.debrid.value.anyConfigured) {
+        if (offersNxbrew(game)) {
             add(NxbrewSource.siteName to NxbrewSource)
         }
         add("Internet Archive" to InternetArchiveSource)
@@ -133,7 +173,7 @@ class GameDetailViewModel(
     // Switch games get updates and DLC, so the button is always there. Elsewhere it appears once the
     // game itself is on its way or done: then it's for another version (region, revision).
     private fun moreDownloadsLabel(game: Game, base: DownloadState): String? = when {
-        game.platform == Platform.SWITCH -> "Updates & DLC"
+        game.platform.isSwitchFamily -> "Updates & DLC"
         base is DownloadState.Completed || base is DownloadState.InProgress ||
             base is DownloadState.Preparing || base is DownloadState.Queued -> "More downloads"
         else -> null
@@ -174,8 +214,8 @@ class GameDetailViewModel(
     // NXBrew/Debrid paths need a key to unlock, so without one only Internet Archive (sparse for Switch)
     // is offered. Points the user at Settings rather than leaving them with a silent dead end.
     private fun sourcesHint(game: Game): String? =
-        if (game.platform == Platform.SWITCH && !SettingsStore.debrid.value.anyConfigured) {
-            "Add a Premiumize or Real-Debrid key in Settings to unlock NXBrew (updates & DLC too) for Switch games."
+        if (game.platform.isSwitchFamily && !SettingsStore.debrid.value.anyConfigured) {
+            "Add a Premiumize or Real-Debrid key in Settings to unlock NXBrew (updates & DLC too) for ${game.platform.displayName} games."
         } else {
             null
         }
@@ -190,10 +230,108 @@ class GameDetailViewModel(
         DownloadCoordinator.cancel(key)
     }
 
-    // "Auto (best match)" — the original behaviour: resolve the best source via the chain.
+    // Auto: every source is asked at once, and each row fills in as its answer arrives. The player
+    // picks where to download from, after a speed test if they like. Nothing waits on the slowest
+    // source: a row that's still checking doesn't hold up the ones already found.
+    private val found = java.util.concurrent.ConcurrentHashMap<String, ResolvedDownload>()
+    private var availabilityJob: Job? = null
+    private var appContext: Context? = null
+
     fun onAuto(context: Context) {
         val game = loadedGame() ?: return
-        DownloadCoordinator.startDownload(game, context)
+        appContext = context.applicationContext
+        availabilityJob?.cancel()
+        found.clear()
+        val sources = DownloadSourceResolver.autoSources
+            .filter { source -> availableSources(game).any { it.second == source } }
+        val names = sources.map { it.siteName } + listOfNotNull(NxbrewSource.siteName.takeIf { offersNxbrew(game) })
+        _picker.value = DownloadPicker.Availability(names.map { SourceCheck(it) })
+        availabilityJob = viewModelScope.launch {
+            for (source in sources) launch {
+                val download = DownloadSourceResolver.find(source, game)
+                if (download != null) found[source.siteName] = download
+                updateCheck(source.siteName) {
+                    if (download == null) it.copy(status = SourceCheck.Status.NOT_FOUND)
+                    else it.copy(
+                        status = SourceCheck.Status.FOUND,
+                        sizeBytes = download.sizeBytes,
+                        speed = SourceSpeeds.of(context, download.siteName),
+                        speedFromPast = true,
+                        testable = download.speedTestable,
+                    )
+                }
+            }
+            if (offersNxbrew(game)) launch { checkNxbrew(game) }
+        }
+    }
+
+    private suspend fun checkNxbrew(game: Game) {
+        val games = withTimeoutOrNull(NXBREW_STEP_TIMEOUT_MS) {
+            runCatching { NxbrewSource.searchGames(game.title, game.platform) }.getOrNull()
+        }
+        if (games != null) lastNxbrewGames = games
+        updateCheck(NxbrewSource.siteName) {
+            when {
+                games == null -> it.copy(status = SourceCheck.Status.UNREACHABLE, note = null)
+                games.any { g -> g.confident } -> it.copy(status = SourceCheck.Status.FOUND, testable = false, note = "Opens an ad page once")
+                games.isNotEmpty() -> it.copy(status = SourceCheck.Status.FOUND, testable = false, note = "Possible matches")
+                else -> it.copy(status = SourceCheck.Status.NOT_FOUND)
+            }
+        }
+    }
+
+    private fun updateCheck(name: String, change: (SourceCheck) -> SourceCheck) {
+        _picker.update { picker ->
+            if (picker !is DownloadPicker.Availability) picker
+            else picker.copy(checks = picker.checks.map { if (it.source == name) change(it) else it })
+        }
+    }
+
+    /** A short test download from every source found that can take one, run side by side. */
+    fun onTestSpeeds() {
+        val picker = _picker.value as? DownloadPicker.Availability ?: return
+        val targets = picker.checks.filter { it.status == SourceCheck.Status.FOUND && it.testable && found[it.source] != null }
+        if (targets.isEmpty()) return
+        targets.forEach { t -> updateCheck(t.source) { it.copy(testing = true) } }
+        viewModelScope.launch {
+            targets.map { target ->
+                launch {
+                    val speed = found[target.source]?.let { DownloadSourceResolver.speedTest(it) }
+                    updateCheck(target.source) {
+                        when {
+                            speed == DownloadSourceResolver.UNAVAILABLE -> {
+                                found.remove(target.source)
+                                it.copy(status = SourceCheck.Status.NOT_FOUND, testing = false, note = "Refused the download")
+                            }
+                            speed == null -> it.copy(testing = false, note = "Couldn't measure")
+                            else -> it.copy(testing = false, speed = speed, speedFromPast = false, note = null)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /** Download from the source the player picked in Auto's list. */
+    fun onAvailabilitySelected(source: String) {
+        val game = loadedGame() ?: return
+        val check = (_picker.value as? DownloadPicker.Availability)?.checks?.firstOrNull { it.source == source }
+        if (check?.status == SourceCheck.Status.UNREACHABLE) {
+            // Ask again in place; the other rows keep their answers.
+            updateCheck(source) { it.copy(status = SourceCheck.Status.CHECKING) }
+            if (source == NxbrewSource.siteName) viewModelScope.launch { checkNxbrew(game) }
+            return
+        }
+        if (source == NxbrewSource.siteName) {
+            availabilityJob?.cancel()
+            startNxbrewSearch(game)
+            return
+        }
+        val download = found[source] ?: return
+        val context = appContext ?: return
+        availabilityJob?.cancel()
+        val candidate = DownloadCandidate(sourceName = source, label = download.filename, sizeBytes = download.sizeBytes) { download }
+        DownloadCoordinator.startDownload(game, candidate, context, extraLabelFor(download.filename))
         _picker.value = DownloadPicker.Hidden
     }
 
@@ -222,19 +360,23 @@ class GameDetailViewModel(
     // NXBrew: search for the game. One unambiguous confident hit skips straight to its files; anything
     // ambiguous (a sequel/edition also matched, or nothing matched confidently) shows the game list so
     // the user picks the right one — the fix for "asked for Kill It With Fire, got Kill It With Fire 2".
-    private fun startNxbrewSearch(game: Game) {
+    private fun startNxbrewSearch(game: Game, hint: String? = null, quietIfNone: Boolean = false) {
         pickerJob?.cancel()
         _picker.value = DownloadPicker.Loading(NxbrewSource.siteName)
         pickerJob = viewModelScope.launch {
-            val games = withTimeoutOrNull(SOURCE_LIST_TIMEOUT_MS) {
-                runCatching { NxbrewSource.searchGames(game.title) }.getOrDefault(emptyList())
-            }.orEmpty()
+            val games = withTimeoutOrNull(NXBREW_STEP_TIMEOUT_MS) {
+                runCatching { NxbrewSource.searchGames(game.title, game.platform) }.getOrNull()
+            }
+            if (games == null) {
+                _picker.value = if (quietIfNone) DownloadPicker.Hidden else DownloadPicker.Empty(NxbrewSource.siteName, unreachable = true)
+                return@launch
+            }
             lastNxbrewGames = games
             val confident = games.filter { it.confident }
             when {
-                games.isEmpty() -> _picker.value = DownloadPicker.Empty(NxbrewSource.siteName)
-                confident.size == 1 && games.size == 1 -> loadNxbrewFiles(confident.first())
-                else -> _picker.value = DownloadPicker.NxbrewGames(games)
+                games.isEmpty() -> _picker.value = if (quietIfNone) DownloadPicker.Hidden else DownloadPicker.Empty(NxbrewSource.siteName)
+                confident.size == 1 && games.size == 1 -> loadNxbrewFiles(confident.first(), hint)
+                else -> _picker.value = DownloadPicker.NxbrewGames(games, hint)
             }
         }
     }
@@ -244,16 +386,16 @@ class GameDetailViewModel(
         loadNxbrewFiles(nxGame)
     }
 
-    private fun loadNxbrewFiles(nxGame: NxbrewGame) {
+    private fun loadNxbrewFiles(nxGame: NxbrewGame, hint: String? = null) {
         _picker.value = DownloadPicker.Loading(NxbrewSource.siteName)
         pickerJob = viewModelScope.launch {
-            val files = withTimeoutOrNull(SOURCE_LIST_TIMEOUT_MS) {
-                runCatching { NxbrewSource.loadFiles(nxGame.pageUrl) }.getOrDefault(emptyList())
-            }.orEmpty()
-            _picker.value = if (files.isEmpty()) {
-                DownloadPicker.Empty(NxbrewSource.siteName)
+            val files = withTimeoutOrNull(NXBREW_STEP_TIMEOUT_MS) {
+                runCatching { NxbrewSource.loadFiles(nxGame.pageUrl) }.getOrNull()
+            }
+            _picker.value = if (files.isNullOrEmpty()) {
+                DownloadPicker.Empty(NxbrewSource.siteName, unreachable = files == null)
             } else {
-                DownloadPicker.NxbrewFiles(nxGame, files)
+                DownloadPicker.NxbrewFiles(nxGame, files, hint)
             }
         }
     }
@@ -265,7 +407,7 @@ class GameDetailViewModel(
         // Updates and DLC are always extras: they never take the game's own slot.
         val label = nxbrewLabel(file)
         pendingExtraLabel = if (file.section == NxbrewSection.BASE) extraLabelFor(label) else label
-        _picker.value = DownloadPicker.Unlock(file.ouoUrl)
+        _picker.value = DownloadPicker.Unlock(file.ouoUrls)
     }
 
     // Switch updates and DLC install from their own locations, not mixed in with base ROMs, so route
@@ -319,9 +461,17 @@ class GameDetailViewModel(
 
     // The WebView captured the real file-host link after the user cleared the ad page — unlock it via
     // debrid and download (handled inside the coordinator, shown as "Unlocking link…" then progress).
+    // A game split into volumes has one ad page per volume: the dialog moves straight on to the next
+    // one, and the download starts once every link is in hand, so it then runs on its own.
     fun onHosterCaptured(hosterUrl: String, context: Context) {
         val game = loadedGame() ?: return
-        DownloadCoordinator.startDownloadFromLink(game, hosterUrl, context, pendingSubfolder, pendingExtraLabel)
+        val unlock = _picker.value as? DownloadPicker.Unlock ?: return
+        val captured = unlock.captured + hosterUrl
+        if (captured.size < unlock.shortenerUrls.size) {
+            _picker.value = unlock.copy(captured = captured)
+            return
+        }
+        DownloadCoordinator.startDownloadFromLinks(game, captured, context, pendingSubfolder, pendingExtraLabel)
         pendingSubfolder = null
         pendingExtraLabel = null
         _picker.value = DownloadPicker.Hidden
@@ -352,16 +502,18 @@ class GameDetailViewModel(
 
     fun onDismissPicker() {
         pickerJob?.cancel()
+        availabilityJob?.cancel()
         _picker.value = DownloadPicker.Hidden
     }
 
-    // Switch gets real eShop screenshots from titledb; retro falls back to a libretro gameplay snap
-    // derived from the exact No-Intro filename (blank/404 ones just don't render).
-    private fun screenshotsFor(game: Game): List<String> {
+    // Switch gets real eShop screenshots from titledb. Otherwise: the ones looked up when the page
+    // opened (Steam or Wikipedia), then for retro a libretro gameplay snap derived from the exact
+    // No-Intro filename (blank/404 ones just don't render).
+    private fun screenshotsFor(game: Game, found: List<String>): List<String> {
         if (game.screenshots.isNotEmpty()) return game.screenshots
-        val rom = game.sources.firstOrNull()?.resolveUrl?.takeIf { it.isNotBlank() } ?: return emptyList()
-        val base = rom.substringBeforeLast('.')
-        return LibretroThumbnails.snapUrlFromBase(game.platform, base)?.let { listOf(it) }.orEmpty()
+        val rom = game.sources.firstOrNull()?.resolveUrl?.takeIf { it.isNotBlank() }
+        val snap = rom?.let { LibretroThumbnails.snapUrlFromBase(game.platform, it.substringBeforeLast('.')) }
+        return (found + listOfNotNull(snap)).distinct()
     }
 
     // Keyless trailer: a YouTube search the user's YouTube app/browser opens — keeps the app from
@@ -373,23 +525,49 @@ class GameDetailViewModel(
 }
 
 private const val SOURCE_LIST_TIMEOUT_MS = 45_000L
+// One NXBrew page: its server can be very slow, and the client itself gives up after 100 s.
+private const val NXBREW_STEP_TIMEOUT_MS = 110_000L
 
 // State of the "choose where to download from" sheet.
+/** One source's row in Auto's list. [speed] in bytes per second: measured now, or from past downloads. */
+data class SourceCheck(
+    val source: String,
+    val status: Status = Status.CHECKING,
+    val sizeBytes: Long? = null,
+    val speed: Double? = null,
+    val speedFromPast: Boolean = false,
+    val testable: Boolean = true,
+    val testing: Boolean = false,
+    val note: String? = null,
+) {
+    enum class Status { CHECKING, FOUND, NOT_FOUND, UNREACHABLE }
+}
+
 sealed interface DownloadPicker {
     data object Hidden : DownloadPicker
+    // Auto: every source checked at once; the player picks one (optionally after a speed test).
+    data class Availability(val checks: List<SourceCheck>) : DownloadPicker {
+        val anyTestable: Boolean get() = checks.any { it.status == SourceCheck.Status.FOUND && it.testable && !it.testing }
+        val testing: Boolean get() = checks.any { it.testing }
+        val fastest: String? get() = checks.filter { it.status == SourceCheck.Status.FOUND && it.speed != null }.maxByOrNull { it.speed!! }?.source
+    }
     // [hint] surfaces a gentle nudge (e.g. non-debrid Switch users only see Internet Archive).
     // [extra]: opened for updates, DLC or another version — no Auto, the pick downloads alongside.
     data class Sources(val sources: List<String>, val hint: String? = null, val extra: Boolean = false) : DownloadPicker
     data class Loading(val source: String) : DownloadPicker
     data class Candidates(val source: String, val items: List<DownloadCandidate>) : DownloadPicker
-    data class Empty(val source: String) : DownloadPicker
+    data class Empty(val source: String, val unreachable: Boolean = false) : DownloadPicker
     // NXBrew disambiguation: pick which game (base vs. sequel vs. edition) before its download links.
-    data class NxbrewGames(val games: List<NxbrewGame>) : DownloadPicker
+    data class NxbrewGames(val games: List<NxbrewGame>, val hint: String? = null) : DownloadPicker
     // NXBrew game chosen: its Base / Update / DLC download links, grouped by section.
-    data class NxbrewFiles(val game: NxbrewGame, val files: List<NxbrewFile>) : DownloadPicker
+    data class NxbrewFiles(val game: NxbrewGame, val files: List<NxbrewFile>, val hint: String? = null) : DownloadPicker
     // A DDL pick whose file is behind an ad-shortener: the UI shows a WebView on this URL for one
     // human tap, then captures the file-host link it redirects to.
-    data class Unlock(val shortenerUrl: String) : DownloadPicker
+    data class Unlock(val shortenerUrls: List<String>, val captured: List<String> = emptyList()) : DownloadPicker {
+        val current: String get() = shortenerUrls[captured.size]
+        val step: Int get() = captured.size + 1
+        val steps: Int get() = shortenerUrls.size
+    }
     // A source page behind a human check (Vimm's): shown full screen until it offers the file.
     data class WebPage(val candidate: DownloadCandidate, val pageUrl: String) : DownloadPicker
 }

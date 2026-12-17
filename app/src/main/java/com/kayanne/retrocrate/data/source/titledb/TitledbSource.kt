@@ -19,7 +19,7 @@ import okhttp3.Request
 import java.io.File
 import java.util.concurrent.TimeUnit
 
-// Live, auto-updating Switch releases sourced from the public blawar/titledb database (the same
+// Live, auto-updating Switch and Switch 2 releases sourced from the public blawar/titledb database (the same
 // database every Switch library tool uses). It's the authoritative list of what Switch games exist
 // and their eShop art, and it updates as new games release — so when a new title comes out, it
 // shows up here without anyone editing the app.
@@ -36,7 +36,8 @@ object TitledbSource {
     // v2 = broad searchable catalog (publisher/description gate moved to New Arrivals only).
     // v3 = uncapped catalog (every English retail base title, not just the 8000 newest — the 8000 cap
     // dropped pre-~2022 games like Yoshi's Crafted World off the tail).
-    private const val CACHE_FILE = "titledb_switch_v3.json"
+    // v4 = gates read titledb's own fields (languages, isDemo, shared program id) instead of word lists.
+    private const val CACHE_FILE = "titledb_switch_v4.json"
     private const val REFRESH_INTERVAL_MS = 24L * 60 * 60 * 1000
 
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
@@ -62,15 +63,6 @@ object TitledbSource {
         }
     }
 
-    // The strict cut for the curated "New Arrivals" rail: a recognizable publisher and a real
-    // description, and not a re-release line / "Switch 2 Edition". Applied at selection time so the
-    // broad catalog (which includes indie/older titles for search) doesn't put shovelware on Home.
-    fun isNewArrivalQuality(game: Game): Boolean =
-        isNotablePublisher(game.publisher) &&
-            (game.description?.length ?: 0) >= 80 &&
-            !isReReleaseLine(game.title) &&
-            !isSwitch2Edition(game.title)
-
     // Fetches the live Switch catalog if it's missing or stale. UP_TO_DATE = cache already current
     // (no network); UPDATED = cache rewritten (caller should reload the Switch catalog); FAILED = the
     // download/parse failed (caller keeps whatever cache it has, or the bundled fallback). `force`
@@ -88,12 +80,9 @@ object TitledbSource {
         if (entries.isEmpty()) return@withContext SyncOutcome.FAILED
 
         // Drop announced-but-unreleased titles (titledb carries future release dates) — a game the
-        // user can't download yet shouldn't lead "New Arrivals". Then collapse the per-language SKUs
-        // of the same game (e.g. Pokémon FireRed / Rouge Feu / Rojo Fuego) by their shared box art,
-        // keeping the newest, so New Arrivals isn't six copies of one game.
+        // user can't download yet shouldn't lead "New Arrivals".
         val today = todayStamp()
-        val newest = entries
-            .filter { (it.releaseDate ?: 0) <= today }
+        val newest = onePerProgram(entries.filter { (it.releaseDate ?: 0) <= today })
             .sortedByDescending { it.releaseDate ?: 0 }
             .distinctBy { it.name.lowercase().replace(Regex("[^a-z0-9]+"), "") }
         // Stream the JSON straight to the file. encodeToString builds the entire ~50 MB document as
@@ -139,6 +128,17 @@ object TitledbSource {
         return out
     }
 
+    // Several eShop listings can sell the same program: a "Nintendo Switch 2 Edition", a bundle, a
+    // deluxe pack. They share the base game's program id, so keep one listing per id: the first one
+    // released, which is the game itself; on a tie, the shortest name (the bundle adds words).
+    internal fun <T> onePerProgram(entries: List<T>, id: (T) -> String, date: (T) -> Int?, name: (T) -> String): List<T> =
+        entries.groupBy { id(it).uppercase() }.values.map { listings ->
+            listings.minWith(compareBy<T> { date(it) ?: Int.MAX_VALUE }.thenBy { name(it).length })
+        }
+
+    private fun onePerProgram(entries: List<Entry>): List<Entry> =
+        onePerProgram(entries, { it.id }, { it.releaseDate }, { it.name })
+
     private fun readEntry(reader: JsonReader): Entry? {
         if (reader.peek() == JsonToken.NULL) {
             reader.nextNull()
@@ -151,6 +151,8 @@ object TitledbSource {
         var description: String? = null
         var releaseDate: Int? = null
         var players: Int? = null
+        var demo = false
+        val languages = ArrayList<String>()
         val genres = ArrayList<String>()
         val screenshots = ArrayList<String>()
 
@@ -167,13 +169,18 @@ object TitledbSource {
                 "numberOfPlayers" -> players = reader.nextIntOrNull()
                 "category" -> genres.addAll(reader.readStringArray())
                 "screenshots" -> screenshots.addAll(reader.readStringArray())
+                "languages" -> languages.addAll(reader.readStringArray())
+                "isDemo" -> demo = if (reader.peek() == JsonToken.BOOLEAN) reader.nextBoolean() else { reader.skipValue(); false }
                 else -> reader.skipValue()
             }
         }
         reader.endObject()
 
-        if (id == null || name == null) return null
-        return Entry(id, cleanName(name), icon, publisher, description, releaseDate, players, genres, screenshots)
+        if (id == null || name == null || demo) return null
+        return Entry(
+            id, cleanName(name), icon, publisher, description, releaseDate, players, genres, screenshots,
+            languages.map { it.lowercase() }.distinct(),
+        )
     }
 
     private fun JsonReader.readStringArray(): List<String> {
@@ -194,8 +201,8 @@ object TitledbSource {
     private fun cleanName(raw: String): String {
         val cleaned = raw.replace("™", "").replace("®", "")
             // titledb prefixes per-language SKUs with "(English) " / "(French) " etc. Strip a leading
-            // parenthetical so language variants collapse to one base name (and so the re-release
-            // filter can match NSO classics against the retro catalog).
+            // parenthetical so language variants collapse to one base name and match the rest of
+            // the catalog.
             .replace(Regex("^\\s*\\([^)]*\\)\\s*"), "")
             .trim()
         return cleaned.ifBlank { raw.replace("™", "").replace("®", "").trim() }
@@ -222,24 +229,23 @@ object TitledbSource {
         val players: Int? = null,
         val genres: List<String> = emptyList(),
         val screenshots: List<String> = emptyList(),
+        val languages: List<String> = emptyList(),
     ) {
-        // A real retail Switch title worth putting in the *searchable catalog*: a base release (IDs
-        // end in 000) with eShop art, a plausible release date, an English title, and not a
-        // duplicate-y re-release line or "Switch 2 Edition". Deliberately broad — no publisher or
-        // description-length gate — so older and indie games (a 2019 Layton, a small puzzle game) are
-        // present and findable. The strict, recent "New Arrivals" cut is isNewArrivalQuality below.
+        // A Switch game worth putting in the searchable catalog: a base program (application ids end
+        // in 000; updates and DLC don't) with eShop art and a release date, playable in English by
+        // titledb's own language list (per-language SKUs like the French-only "Rouge Feu" are not).
+        // Deliberately broad so indies and older games are findable; Home's quality cuts live in
+        // CatalogQuality and are worked out from data, not lists.
         fun isCatalogGame(): Boolean =
             id.endsWith("000", ignoreCase = true) &&
                 !icon.isNullOrBlank() &&
-                releaseDate != null && releaseDate in 20170101..20991231 &&
-                isEnglishTitle(name) &&
-                !isReReleaseLine(name) &&
-                !isSwitch2Edition(name)
+                releaseDate != null &&
+                isPlayableInEnglish(languages)
 
         fun toGame(): Game = Game(
-            id = "switch:${name.lowercase().replace(Regex("[^a-z0-9]+"), "-").trim('-')}",
+            id = "${gameIdPrefix(platformOfProgram(id))}:${name.lowercase().replace(Regex("[^a-z0-9]+"), "-").trim('-')}",
             title = name,
-            platform = Platform.SWITCH,
+            platform = platformOfProgram(id),
             titleId = id,
             releaseYear = releaseDate?.div(10000),
             releaseDate = releaseDate,
@@ -262,61 +268,15 @@ object TitledbSource {
     }
 }
 
-// Recognizable publishers (major labels + notable indie publishers/self-publishers). Matched as a
-// case-insensitive substring of titledb's publisher field. Broad on purpose — better to let a
-// borderline game in than to miss a real new release — but enough to drop one-off shovelware.
-private val NOTABLE_PUBLISHERS = setOf(
-    "nintendo", "sega", "capcom", "square enix", "bandai namco", "konami", "atlus", "koei tecmo",
-    "ubisoft", "electronic arts", "sony", "playstation", "microsoft", "xbox", "2k", "take-two",
-    "rockstar", "activision", "bethesda", "warner", "disney", "gameloft", "level-5", "level5",
-    "snk", "taito", "arc system", "spike chunsoft", "nis america", "nippon ichi", "marvelous",
-    "xseed", "aksys", "natsume", "wayforward", "thq", "505 games", "focus", "deep silver", "plaion",
-    "koch media", "devolver", "team17", "annapurna", "raw fury", "curve", "chucklefish", "paradox",
-    "gearbox", "dotemu", "digital eclipse", "hamster", "inti creates", "idea factory", "compile heart",
-    "kemco", "pqube", "modus", "maximum games", "merge games", "soedesco", "astragon", "humble",
-    "playism", "dangen", "gungho", "nicalis", "fangamer", "limited run", "super rare", "skybound",
-    "frontier", "klei", "coffee stain", "re-logic", "motion twin", "supergiant", "mojang", "innersloth",
-    "hello games", "mediatonic", "playtonic", "yacht club", "tinybuild", "no more robots", "landfall",
-    "daedalic", "saber", "nacon", "microids", "wired productions", "fireshine", "secret mode", "kepler",
-    "finji", "team cherry", "concernedape", "cd projekt", "thatgamecompany", "house house", "neowiz",
-    "wb games", "outright games", "namco", "koei", "atari", "g-mode", "d3 publisher", "spike",
-)
+// Which console a program id belongs to, read from the id itself: Switch programs are numbered
+// 01xxxxxxxxxxxxxx and Switch 2 programs 04xxxxxxxxxxxxxx. titledb lists both in one file.
+internal fun platformOfProgram(id: String): Platform =
+    if (id.startsWith("04")) Platform.SWITCH_2 else Platform.SWITCH
 
-internal fun isNotablePublisher(publisher: String?): Boolean {
-    if (publisher.isNullOrBlank()) return false
-    val p = publisher.lowercase()
-    return NOTABLE_PUBLISHERS.any { p.contains(it) }
-}
+// Switch games keep the ids they've always had, so history and library matches survive.
+private fun gameIdPrefix(platform: Platform): String =
+    if (platform == Platform.SWITCH) "switch" else platform.name.lowercase()
 
-// titledb's US listing carries per-language SKUs of the same game (e.g. NSO classics shipped as
-// "FireRed" / "Rouge Feu" / "Rojo Fuego"). These distinctive French/Spanish/Italian/Portuguese/
-// German title words almost never appear in an English game title, so they're a cheap way to keep
-// only the English SKU and stop New Arrivals filling with six copies of one game.
-private val NON_ENGLISH_TITLE_WORDS = setOf(
-    "rouge", "feu", "feuille", "verte", "bleu", "bleue", "noir", "jaune", "édition", "argent",
-    "edición", "edicion", "rojo", "fuego", "verde", "hoja", "plata", "versión", "versión",
-    "edizione", "versione", "rosso", "giallo", "bianco", "argento",
-    "edição", "versão", "vermelho", "preto", "prata",
-    "fassung", "ausgabe", "smaragd",
-)
-
-private fun isEnglishTitle(name: String): Boolean {
-    val words = name.lowercase().split(Regex("[^a-zà-ÿ0-9]+")).filter { it.isNotBlank() }
-    return words.none { it in NON_ENGLISH_TITLE_WORDS }
-}
-
-// Prolific arcade/classic re-release lines (Hamster's Arcade Archives & ACA NEOGEO, Sega Ages, etc.)
-// ship a new title most weeks and otherwise bury genuinely new games in "New Arrivals".
-private val RE_RELEASE_LINE_PREFIXES = listOf(
-    "arcade archives", "aca neogeo", "arcade game series", "sega ages", "johnny turbo", "g-mode archives",
-)
-
-private fun isReReleaseLine(name: String): Boolean {
-    val n = name.lowercase().trim()
-    return RE_RELEASE_LINE_PREFIXES.any { n.startsWith(it) }
-}
-
-// "… – Nintendo Switch 2 Edition" / "… Switch 2 Edition" are enhanced re-releases of existing games,
-// not new titles — drop them so they don't duplicate the base game in New Arrivals.
-private fun isSwitch2Edition(name: String): Boolean =
-    name.contains("switch 2", ignoreCase = true)
+// titledb lists the languages a game supports; an empty list means titledb doesn't know, so keep it.
+internal fun isPlayableInEnglish(languages: List<String>): Boolean =
+    languages.isEmpty() || languages.any { it.equals("en", ignoreCase = true) }

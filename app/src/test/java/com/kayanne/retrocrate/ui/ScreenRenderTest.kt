@@ -32,6 +32,7 @@ import com.kayanne.retrocrate.feature.detail.ExtraDownload
 import com.kayanne.retrocrate.feature.detail.GameDetailUiState
 import com.kayanne.retrocrate.feature.detail.GamePage
 import com.kayanne.retrocrate.feature.detail.SourcePanel
+import com.kayanne.retrocrate.feature.detail.SourceCheck
 import com.kayanne.retrocrate.feature.detail.DownloadPicker
 import com.kayanne.retrocrate.data.source.DownloadCandidate
 import com.kayanne.retrocrate.core.ui.BackButton
@@ -258,6 +259,15 @@ class ScreenRenderTest {
     @Test
     fun game() = renderGame(DownloadState.NotStarted, "game", "Install")
 
+    // Other screen shapes: the layout follows the screen it's on, not the Thor's.
+    @Test
+    @Config(qualifiers = "w800dp-h360dp-land-xxhdpi") // a 20:9 phone
+    fun gameOnWidePhone() = renderGame(DownloadState.NotStarted, "game-wide-phone", "Install")
+
+    @Test
+    @Config(qualifiers = "w1280dp-h800dp-land-xhdpi") // a 16:10 tablet
+    fun gameOnTablet() = renderGame(DownloadState.NotStarted, "game-tablet", "Install")
+
     @Test
     fun gameDownloading() = renderGame(
         DownloadState.InProgress(2_202_009, 3_145_728), "game-downloading", "Watch trailer",
@@ -279,8 +289,8 @@ class ScreenRenderTest {
             game("crash", "Crash Bandicoot", Platform.PS1, 1996, "Platformer", "Naughty Dog"),
             game("goldeneye", "GoldenEye 007", Platform.N64, 1997, "Shooter", "Rare"),
             game("sotn", "Castlevania: Symphony of the Night", Platform.PS1, 1997, "Action", "Konami"),
-            game("dkc", "Donkey Kong Country", Platform.SNES, 1994, "Platformer", "Rare"),
-            game("smw", "Super Mario World", Platform.SNES, 1990, "Platformer", "Nintendo EAD"),
+            game("halo3", "Halo 3", Platform.XBOX_360, 2007, "Shooter", "Bungie"),
+            game("mkworld", "Mario Kart World", Platform.SWITCH_2, 2025, "Racing", "Nintendo"),
             game("emerald", "Pokémon Emerald", Platform.GAME_BOY_ADVANCE, 2004, "RPG", "Game Freak"),
         )
         val state = LibraryUiState(
@@ -385,7 +395,7 @@ class ScreenRenderTest {
             RetroCrateTheme {
                 BrowseContent(
                     BrowseUiState(
-                        title = "Metroid", games = members, collectionId = "metroid",
+                        title = "Metroid", games = members, loaded = true, collectionId = "metroid",
                         isSaved = true, ownedCount = 2, nextToGet = members[2],
                     ),
                     onBack = {}, onOpenGame = {}, onToggleSaved = {},
@@ -416,7 +426,7 @@ class ScreenRenderTest {
     }
 
     private val searchFacets = SearchUiState(
-        availablePlatforms = listOf(Platform.NES, Platform.SNES, Platform.N64, Platform.GAMECUBE, Platform.GAME_BOY_ADVANCE, Platform.GENESIS, Platform.PS1, Platform.PS2),
+        availablePlatforms = listOf(Platform.NES, Platform.SNES, Platform.N64, Platform.GAMECUBE, Platform.GAME_BOY_ADVANCE, Platform.GENESIS, Platform.PS1, Platform.PS2, Platform.PS3, Platform.XBOX_360, Platform.SWITCH, Platform.SWITCH_2),
         availableGenres = listOf("Action", "Adventure", "Fighting", "Platformer", "Puzzle", "Racing", "RPG", "Shooter", "Sports", "Strategy"),
         catalogSize = 18204,
     )
@@ -509,9 +519,22 @@ class ScreenRenderTest {
     }
 
     @Test
+    fun pickerAvailability() = renderPicker(
+        DownloadPicker.Availability(
+            listOf(
+                SourceCheck("Vimm's Lair", SourceCheck.Status.NOT_FOUND),
+                SourceCheck("Debrid", SourceCheck.Status.FOUND, sizeBytes = 6_400_000_000, speed = 2_400_000.0, speedFromPast = true),
+                SourceCheck("Internet Archive", SourceCheck.Status.FOUND, sizeBytes = 6_400_000_000, speed = 18_900_000.0),
+                SourceCheck("NXBrew (DDL)", SourceCheck.Status.UNREACHABLE, testable = false),
+            ),
+        ),
+        "picker-availability", "Internet Archive",
+    )
+
+    @Test
     fun pickerSources() = renderPicker(
         DownloadPicker.Sources(listOf("Vimm's Lair", "Internet Archive"), hint = null),
-        "picker", "Best match",
+        "picker", "Check every source",
     )
 
     @Test

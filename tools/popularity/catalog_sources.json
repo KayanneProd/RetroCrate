@@ -1,0 +1,41 @@
+{
+  "openvgdbSystems": [
+    "NES",
+    "SNES",
+    "N64",
+    "NGC",
+    "Wii",
+    "GB",
+    "GBC",
+    "GBA",
+    "VB",
+    "NDS",
+    "MD",
+    "SMS",
+    "GG",
+    "SCD",
+    "32X",
+    "Saturn",
+    "PCE",
+    "2600",
+    "5200",
+    "7800",
+    "Lynx",
+    "Jaguar",
+    "3DO",
+    "PSX",
+    "PSP"
+  ],
+  "libretroRepos": [
+    "Sony_-_PlayStation_2",
+    "Sega_-_Dreamcast",
+    "Nintendo_-_Nintendo_3DS",
+    "Nintendo_-_Wii_U",
+    "Sony_-_PlayStation_Vita"
+  ],
+  "wikipediaConsoles": [
+    "PlayStation 3",
+    "Xbox 360",
+    "Nintendo Switch 2"
+  ]
+}

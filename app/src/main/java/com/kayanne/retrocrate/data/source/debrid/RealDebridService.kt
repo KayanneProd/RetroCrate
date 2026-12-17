@@ -51,24 +51,12 @@ object RealDebridService : DebridService {
             val files = info.files.map {
                 DebridFile(name = it.path.substringAfterLast('/'), sizeBytes = it.bytes, ref = it.id.toString())
             }
-            val picked = pickDebridFile(files, query) ?: return@withContext fail(torrentId, key)
+            val picked = pickDebridSet(files, query) ?: return@withContext fail(torrentId, key)
 
-            post("/torrents/selectFiles/$torrentId", key, "files" to picked.ref)
+            post("/torrents/selectFiles/$torrentId", key, "files" to picked.joinToString(",") { it.ref })
 
             val ready = awaitDownloaded(torrentId, key) ?: return@withContext fail(torrentId, key)
-            val link = ready.links.firstOrNull() ?: return@withContext fail(torrentId, key)
-
-            val unrestricted = json.decodeFromString<Unrestrict>(
-                post("/unrestrict/link", key, "link" to link),
-            )
-            val url = unrestricted.download.takeIf { it.isNotBlank() } ?: return@withContext fail(torrentId, key)
-
-            ResolvedDownload(
-                siteName = name,
-                filename = unrestricted.filename.ifBlank { picked.name },
-                downloadUrl = url,
-                sizeBytes = unrestricted.filesize ?: picked.sizeBytes,
-            )
+            unrestrictAll(picked, ready.links, key) ?: return@withContext fail(torrentId, key)
         } catch (t: Throwable) {
             Log.w(TAG, "resolve failed for \"${query.title}\"", t)
             torrentId?.let { runCatching { delete(it, key) } }
@@ -96,8 +84,8 @@ object RealDebridService : DebridService {
             val files = info.files.map {
                 DebridFile(name = it.path.substringAfterLast('/'), sizeBytes = it.bytes, ref = it.id.toString())
             }
-            val picked = pickDebridFile(files, query) ?: return@withContext fail(torrentId, key)
-            post("/torrents/selectFiles/$torrentId", key, "files" to picked.ref)
+            val picked = pickDebridSet(files, query) ?: return@withContext fail(torrentId, key)
+            post("/torrents/selectFiles/$torrentId", key, "files" to picked.joinToString(",") { it.ref })
 
             // Long poll while RD downloads it to its servers, surfacing progress.
             var ready: Info? = null
@@ -111,10 +99,8 @@ object RealDebridService : DebridService {
                 if (current.status in DEAD_STATES) return@withContext fail(torrentId, key)
                 delay(LONG_POLL_DELAY_MS)
             }
-            val link = ready?.links?.firstOrNull() ?: return@withContext fail(torrentId, key)
-            val unrestricted = json.decodeFromString<Unrestrict>(post("/unrestrict/link", key, "link" to link))
-            val url = unrestricted.download.takeIf { it.isNotBlank() } ?: return@withContext fail(torrentId, key)
-            ResolvedDownload(name, unrestricted.filename.ifBlank { picked.name }, url, unrestricted.filesize ?: picked.sizeBytes)
+            val links = ready?.links ?: return@withContext fail(torrentId, key)
+            unrestrictAll(picked, links, key) ?: return@withContext fail(torrentId, key)
         } catch (t: Throwable) {
             Log.w(TAG, "non-cached resolve failed for \"${query.title}\"", t)
             torrentId?.let { runCatching { delete(it, key) } }
@@ -136,7 +122,20 @@ object RealDebridService : DebridService {
             filename = unrestricted.filename.ifBlank { fileNameFromUrl(url) },
             downloadUrl = direct,
             sizeBytes = unrestricted.filesize,
+            connections = DEBRID_CONNECTIONS,
         )
+    }
+
+    // RD gives one link per selected file, in file order: unlock each into a direct link. A split set
+    // comes back as its first volume carrying the rest; null if any volume can't be unlocked.
+    private fun unrestrictAll(picked: List<DebridFile>, links: List<String>, key: String): ResolvedDownload? {
+        if (links.size < picked.size) return null
+        val volumes = picked.zip(links).map { (file, link) ->
+            val unrestricted = json.decodeFromString<Unrestrict>(post("/unrestrict/link", key, "link" to link))
+            val url = unrestricted.download.takeIf { it.isNotBlank() } ?: return null
+            ResolvedDownload(name, unrestricted.filename.ifBlank { file.name }, url, unrestricted.filesize ?: file.sizeBytes, connections = DEBRID_CONNECTIONS)
+        }
+        return volumes.first().copy(moreVolumes = volumes.drop(1))
     }
 
     private suspend fun awaitFilesListed(id: String, key: String): Info? {

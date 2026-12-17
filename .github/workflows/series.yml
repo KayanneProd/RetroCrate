@@ -1,0 +1,65 @@
+# Weekly: read which series every video game belongs to from Wikidata and publish the result as
+# series.json on the `data` branch. The app makes its collections from that file.
+name: Series
+
+on:
+  schedule:
+    - cron: "41 6 * * 1" # Mondays, 06:41 UTC
+  workflow_dispatch:
+  push:
+    paths:
+      - "tools/series/**"
+      - ".github/workflows/series.yml"
+      - ".github/scripts/publish-data.sh"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: series
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Test
+        run: python -I tools/series/test_build_series.py
+
+      - name: Read series from Wikidata
+        run: |
+          # The file published now, if any: a run that finds far fewer games than it (an outage, a
+          # timeout) fails instead of replacing it.
+          curl -sfL -o previous.json "https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/data/series.json" || rm -f previous.json
+          mkdir -p out
+          python -I tools/series/build_series.py --out out/series.json --previous previous.json
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: series
+          path: out/series.json
+
+  # Only one job writes the data branch at a time: the weekly jobs all publish there.
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    concurrency:
+      group: data-branch
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: series
+          path: out
+      - name: Publish to the data branch
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: .github/scripts/publish-data.sh "Series, $(date -u +%Y-%m-%d)" out/series.json

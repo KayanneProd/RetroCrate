@@ -2,6 +2,7 @@ package com.kayanne.retrocrate.data.library
 
 import com.kayanne.retrocrate.domain.model.Game
 import com.kayanne.retrocrate.domain.model.Platform
+import com.kayanne.retrocrate.domain.model.isSwitchFamily
 import java.text.Normalizer
 
 /**
@@ -29,7 +30,7 @@ internal class FileMatcher(catalog: List<Game>) {
     fun match(fileName: String, platform: Platform): Game? {
         val ext = fileName.substringAfterLast('.', "").lowercase()
         if (ext in NOT_GAMES) return null
-        if (platform == Platform.SWITCH) {
+        if (platform.isSwitchFamily) {
             TITLE_ID.find(fileName)?.value?.lowercase()?.let { tid -> matchTitleId(tid)?.let { return it } }
         }
         val stem = if (ext.isNotEmpty()) fileName.dropLast(ext.length + 1) else fileName
@@ -47,7 +48,8 @@ internal class FileMatcher(catalog: List<Game>) {
     }
 
     companion object {
-        private val TITLE_ID = Regex("\\b01[0-9A-Fa-f]{14}\\b")
+        // Switch program ids start 01, Switch 2 ones 04.
+        private val TITLE_ID = Regex("\\b0[14][0-9A-Fa-f]{14}\\b")
         private val TAGS = Regex("\\s*[(\\[][^)\\]]*[)\\]]")
         private val TRAILING_ARTICLE = Regex("^(.*?),\\s*(the|a|an)\\b(.*)$", RegexOption.IGNORE_CASE)
         private val MARKS = Regex("\\p{Mn}+")

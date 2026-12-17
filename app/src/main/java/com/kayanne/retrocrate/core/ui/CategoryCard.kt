@@ -132,7 +132,7 @@ object CategoryVisuals {
 
     // Disc-based systems get a disc icon; cartridge/digital systems get a cartridge/controller.
     fun platformIcon(platform: Platform): ImageVector = when (platform) {
-        Platform.PS1, Platform.PS2, Platform.PSP, Platform.PS_VITA,
+        Platform.PS1, Platform.PS2, Platform.PS3, Platform.PSP, Platform.PS_VITA, Platform.XBOX_360,
         Platform.GAMECUBE, Platform.WII, Platform.WII_U,
         Platform.SATURN, Platform.DREAMCAST,
         -> Icons.Filled.Album

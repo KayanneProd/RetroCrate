@@ -1,14 +1,23 @@
 package com.kayanne.retrocrate.data.source.ia
 
+import android.content.Context
 import android.util.Log
 import com.kayanne.retrocrate.data.network.HttpClient
+import com.kayanne.retrocrate.data.persistence.SettingsStore
+import com.kayanne.retrocrate.data.source.ArchiveVolumes
 import com.kayanne.retrocrate.data.source.DownloadCandidate
 import com.kayanne.retrocrate.data.source.ResolveQuery
 import com.kayanne.retrocrate.data.source.ResolvedDownload
 import com.kayanne.retrocrate.data.source.RomMatcher
 import com.kayanne.retrocrate.data.source.RomSource
 import com.kayanne.retrocrate.domain.model.Platform
+import com.kayanne.retrocrate.domain.model.isSwitchFamily
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -20,8 +29,11 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.Request
+import java.io.File
+import java.util.concurrent.ConcurrentHashMap
 
-// Resolves a game to a downloadable ROM on Internet Archive. Public, no auth.
+// Resolves a game to a downloadable ROM on Internet Archive. Public; an optional archive.org sign-in
+// (Settings) also opens the copies the Archive keeps for signed-in users.
 //
 // Two complementary strategies, both gated on confidence so we never hand back a random file:
 //  1. File match — score every file in an item against the requested game (exact No-Intro name or
@@ -43,33 +55,85 @@ object InternetArchiveSource : RomSource {
     // open would land a useless archive on disk, so the set is kept in sync with the coordinator.
     private val ARCHIVE_EXTENSIONS = setOf("tar", "gz", "tgz", "zip", "7z", "rar")
 
-    // Curated multi-game IA items that hold many games as one item each. A title search can't surface
-    // these because the item is named for the collection ("Wii-U (Personal Collection)"), not the
-    // game — so we scan their file lists directly and match per-file with RomMatcher. This is the
-    // reliable Wii U path (Vimm's doesn't vault it; its torrents are dead): Wiiu_Arquivista is 54
-    // games as direct .wua files Cemu loads as-is, named "<Title> (US).wua". Switch IA coverage of
-    // base games is thin, so its real path stays debrid (path B); the one item here is a small bonus.
-    // Like VimmsPaths' vault slugs, this is curated source discovery, not a hardcoded game list.
-    private val CURATED_ITEMS: Map<Platform, List<String>> = mapOf(
-        Platform.WII_U to listOf("Wiiu_Arquivista", "wiiu-game-dumps"),
-        Platform.SWITCH to listOf("switch-dump-nsp-xci"),
-    )
+    // Multi-game items (a whole console's set, someone's personal collection) are named for the
+    // console, not the game ("Wii-U (Personal Collection)", "Sony PlayStation 3 - A (Part 1)"), so a
+    // title search can't reach them. Find them the way a person would: search IA for the console's
+    // name and match their files one by one with RomMatcher. Every one of them, not just the first
+    // few: a full PS3 or Xbox 360 set alone spans dozens of items, split by letter. New collections show up and dead ones drop out without anyone editing the app. Found
+    // once per console per session.
+    private const val POPULAR_ROWS = 100
+    private const val LARGEST_ROWS = 200
+    private val collectionsByPlatform = ConcurrentHashMap<Platform, List<String>>()
+    // Collection file lists, read once and kept for the session; also on disk for a week, so a
+    // console's whole set is fetched once a week, not on every launch.
+    private val collectionFiles = ConcurrentHashMap<String, IaItem>()
+    private const val LIST_FETCHES_AT_ONCE = 8
+    private const val LIST_KEPT_FOR_MS = 7L * 24 * 60 * 60 * 1000
+    @Volatile private var cacheDir: File? = null
+
+    /** Where collection file lists are kept between launches. */
+    fun initialize(context: Context) {
+        cacheDir = File(context.cacheDir, "ia-collections").apply { mkdirs() }
+    }
+
+    private fun collectionsFor(platform: Platform): List<String> {
+        collectionsByPlatform[platform]?.let { return it }
+        val q = "mediatype:(software OR data) AND title:(${quote(platform.displayName)})"
+        // The most downloaded (the collections people actually use) and the largest (the parts of
+        // full sets, hundreds of GB each, whose letters with fewer games rank low on downloads).
+        val found = (fetchDocs(q, sort = "downloads desc", rows = POPULAR_ROWS) + fetchDocs(q, sort = "item_size desc", rows = LARGEST_ROWS))
+            .filter { doc -> doc.title != null && RomMatcher.titleNamesPlatform(doc.title, platform) }
+            .map { it.identifier }
+            .distinct()
+        // Don't remember a failed lookup as "no collections".
+        if (found.isNotEmpty()) collectionsByPlatform[platform] = found
+        return found
+    }
+
+    /** Reads this console's collections ahead of a download, so it doesn't wait on them. */
+    suspend fun warm(platform: Platform) {
+        withContext(Dispatchers.IO) { loadCollections(platform) }
+    }
+
+    // Every collection's file list for this console, fetching the missing ones several at a time.
+    private suspend fun loadCollections(platform: Platform): List<Pair<String, List<IaFile>>> = coroutineScope {
+        val ids = collectionsFor(platform)
+        val gate = Semaphore(LIST_FETCHES_AT_ONCE)
+        ids.map { id -> async { gate.withPermit { id to collectionFilesOf(id) } } }.awaitAll()
+            .filter { it.second.isNotEmpty() }
+    }
+
+    // Kept whole, login-only or not, so signing in later needs no refetch.
+    private fun readCachedList(identifier: String): IaItem? {
+        val file = cacheDir?.let { File(it, "$identifier.item.json") }?.takeIf { it.exists() } ?: return null
+        if (System.currentTimeMillis() - file.lastModified() > LIST_KEPT_FOR_MS) return null
+        return runCatching { json.decodeFromString<IaItem>(file.readText()) }.getOrNull()
+    }
+
+    private fun writeCachedList(identifier: String, item: IaItem) {
+        val dir = cacheDir ?: return
+        runCatching { File(dir, "$identifier.item.json").writeText(json.encodeToString(item)) }
+    }
+
+    private fun collectionFilesOf(identifier: String): List<IaFile> {
+        val item = collectionFiles[identifier]
+            ?: readCachedList(identifier)?.also { collectionFiles[identifier] = it }
+            ?: fetchItem(identifier)
+                // Only what matching needs: a list of a whole set is thousands of entries.
+                ?.let { it.copy(files = it.files.map { f -> IaFile(f.name, f.size) }) }
+                ?.also {
+                    collectionFiles[identifier] = it
+                    writeCachedList(identifier, it)
+                }
+        return item?.usableFiles().orEmpty()
+    }
 
     override suspend fun resolve(query: ResolveQuery): ResolvedDownload? = withContext(Dispatchers.IO) {
-        // Strategy 0: curated multi-game items (e.g. the 54-game Wii U .wua collection) that a title
-        // search can't reach because the item is named for the collection, not the game. Scan their
-        // files and take a confident, platform-correct match — the strongest signal we have for Wii U.
-        for (identifier in CURATED_ITEMS[query.platform].orEmpty()) {
-            val files = metadataFiles(identifier)
-            if (files.isEmpty()) continue
-            RomMatcher.bestMatch(
-                title = query.title,
-                platform = query.platform,
-                romFileName = query.romFileName,
-                preferredRegion = query.preferredRegion,
-                candidates = files.map { RomMatcher.Candidate(it.name, it.size?.toLongOrNull()) },
-            )?.takeIf { isUsablePayload(it.filename, query.platform) }
-                ?.let { return@withContext download(identifier, it.filename, it.sizeBytes) }
+        // Strategy 0: multi-game collections for this console that a title search can't reach
+        // because they're named for the collection, not the game. Scan their files and take a
+        // confident, platform-correct match.
+        for ((identifier, files) in loadCollections(query.platform)) {
+            matchSet(files, query)?.let { return@withContext downloadAll(identifier, it) }
         }
 
         // Switch dumps on IA are catalogued by Title ID, not the game name — try that first.
@@ -77,7 +141,7 @@ object InternetArchiveSource : RomSource {
             resolveByTitleId(tid)?.let { return@withContext it }
         }
 
-        val docs = search(query).filterNot { isJunkItem(it) }.take(12)
+        val docs = search(query).take(12)
         if (docs.isEmpty()) {
             Log.w(TAG, "No IA search results for \"${query.title}\"")
             return@withContext null
@@ -92,24 +156,18 @@ object InternetArchiveSource : RomSource {
         for (doc in docs) {
             val files = filesFor(doc)
             if (files.isEmpty()) continue
-            RomMatcher.bestMatch(
-                title = query.title,
-                platform = query.platform,
-                romFileName = query.romFileName,
-                preferredRegion = query.preferredRegion,
-                candidates = files.map { RomMatcher.Candidate(it.name, it.size?.toLongOrNull()) },
-            )?.takeIf { isUsablePayload(it.filename, query.platform) }
-                ?.let { return@withContext download(doc.identifier, it.filename, it.sizeBytes) }
+            matchSet(files, query)?.let { return@withContext downloadAll(doc.identifier, it) }
         }
 
-        // Strategy 2: the item's *title* clearly matches — take its main payload (how big disc/Switch
-        // dumps live on IA, packaged as one archive per item). pickPayload still enforces platform.
+        // Strategy 2: the item's *title* names exactly this game — take its main payload (how big
+        // disc/Switch dumps live on IA, packaged as one archive per item). An item that only borrows
+        // the name (a logo print, a soundtrack) fails itemNamesGame. pickPayload enforces platform.
         for (doc in docs) {
-            if (doc.title == null || !RomMatcher.titlesMatch(doc.title, query.title)) continue
+            if (doc.title == null || !RomMatcher.itemNamesGame(doc.title, query.title)) continue
             val files = filesFor(doc)
             if (files.isEmpty()) continue
             pickPayload(files, query.platform)?.let {
-                return@withContext download(doc.identifier, it.name, it.size?.toLongOrNull())
+                return@withContext downloadAll(doc.identifier, ArchiveVolumes.setOf(it, files) { f -> f.name })
             }
         }
         Log.w(TAG, "No IA item confidently matched \"${query.title}\"")
@@ -126,54 +184,54 @@ object InternetArchiveSource : RomSource {
 
         fun addFrom(identifier: String, itemTitle: String?) {
             if (out.size >= MAX_CANDIDATES) return
+            // A split set is one choice, named for the set, that downloads every volume.
             val files = metadataFiles(identifier).filterNot { isSidecar(it.name) }
-            for (f in files) {
-                val ext = extensionOf(f.name)
+            for ((setName, members) in files.groupBy { ArchiveVolumes.setDisplayName(it.name) }) {
+                val ext = extensionOf(setName)
                 if (ext !in platformExts && ext !in ARCHIVE_EXTENSIONS) continue
-                val size = f.size?.toLongOrNull()
+                val set = ArchiveVolumes.setOf(members.first(), members) { it.name }
                 out.add(
                     DownloadCandidate(
                         sourceName = siteName,
-                        label = f.name,
+                        label = setName,
                         region = null,
-                        sizeBytes = size,
+                        sizeBytes = setSize(set),
                         extra = itemTitle,
-                        resolve = { download(identifier, f.name, size) },
+                        resolve = { downloadAll(identifier, set) },
                     ),
                 )
             }
         }
 
-        // Curated items hold many unrelated games, so (unlike a search hit, where the item already
-        // matched the game) only surface files whose title matches the request.
-        fun addMatchingFrom(identifier: String) {
-            val files = metadataFiles(identifier).filterNot { isSidecar(it.name) }
-            for (f in files) {
+        // Collections hold many unrelated games, and a search hit whose title doesn't name the game
+        // may be one too, so from those only surface files whose name matches the request.
+        fun addMatchingFrom(identifier: String, files: List<IaFile>) {
+            for ((setName, members) in files.filterNot { isSidecar(it.name) }.groupBy { ArchiveVolumes.setDisplayName(it.name) }) {
                 if (out.size >= MAX_CANDIDATES) break
-                val ext = extensionOf(f.name)
+                val ext = extensionOf(setName)
                 if (ext !in platformExts && ext !in ARCHIVE_EXTENSIONS) continue
-                val size = f.size?.toLongOrNull()
+                val set = ArchiveVolumes.setOf(members.first(), members) { it.name }
                 val matches = RomMatcher.bestMatch(
                     title = query.title,
                     platform = query.platform,
                     romFileName = query.romFileName,
                     preferredRegion = query.preferredRegion,
-                    candidates = listOf(RomMatcher.Candidate(f.name, size)),
+                    candidates = listOf(RomMatcher.Candidate(setName, setSize(set))),
                 ) != null
                 if (!matches) continue
                 out.add(
                     DownloadCandidate(
                         sourceName = siteName,
-                        label = f.name,
+                        label = setName,
                         region = null,
-                        sizeBytes = size,
+                        sizeBytes = setSize(set),
                         extra = identifier,
-                        resolve = { download(identifier, f.name, size) },
+                        resolve = { downloadAll(identifier, set) },
                     ),
                 )
             }
         }
-        for (identifier in CURATED_ITEMS[query.platform].orEmpty()) addMatchingFrom(identifier)
+        for ((identifier, files) in loadCollections(query.platform)) addMatchingFrom(identifier, files)
 
         // Switch dumps are catalogued by Title ID, so list those items too.
         query.titleId?.takeIf { it.isNotBlank() }?.let { tid ->
@@ -183,9 +241,13 @@ object InternetArchiveSource : RomSource {
                 addFrom(doc.identifier, doc.title)
             }
         }
-        for (doc in search(query).filterNot { isJunkItem(it) }.take(8)) {
+        for (doc in search(query).take(8)) {
             if (out.size >= MAX_CANDIDATES) break
-            addFrom(doc.identifier, doc.title)
+            if (doc.title != null && RomMatcher.itemNamesGame(doc.title, query.title)) {
+                addFrom(doc.identifier, doc.title)
+            } else {
+                addMatchingFrom(doc.identifier, metadataFiles(doc.identifier))
+            }
         }
 
         out.distinctBy { it.label }
@@ -198,10 +260,50 @@ object InternetArchiveSource : RomSource {
 
     private const val MAX_CANDIDATES = 40
 
+    // The Archive caps each connection, not each person: one file comes several times faster over a
+    // few connections. Kept to a few, as the Archive asks of automated downloaders.
+    private const val CONNECTIONS = 4
+
+    // The best confident match among an item's files, with a split set matched by the name the set
+    // goes by ("Game.part1.rar" → "Game.rar") and returned whole, in volume order.
+    private fun matchSet(files: List<IaFile>, query: ResolveQuery): List<IaFile>? {
+        val groups = files.filterNot { isSidecar(it.name) }.groupBy { ArchiveVolumes.setDisplayName(it.name) }
+        val best = RomMatcher.bestMatch(
+            title = query.title,
+            platform = query.platform,
+            romFileName = query.romFileName,
+            preferredRegion = query.preferredRegion,
+            candidates = groups.map { (name, members) -> RomMatcher.Candidate(name, setSize(members)) },
+        )?.takeIf { isUsablePayload(it.filename, query.platform) } ?: return null
+        val members = groups[best.filename] ?: return null
+        return ArchiveVolumes.setOf(members.first(), members) { it.name }
+    }
+
+    private fun setSize(files: List<IaFile>): Long? {
+        val sizes = files.map { it.size?.toLongOrNull() ?: return null }
+        return sizes.sum()
+    }
+
+    // One file, or the first volume of a split set carrying the rest.
+    private fun downloadAll(identifier: String, files: List<IaFile>): ResolvedDownload {
+        val volumes = files.map { download(identifier, it.name, it.size?.toLongOrNull()) }
+        return volumes.first().copy(moreVolumes = volumes.drop(1))
+    }
+
     private fun download(identifier: String, filename: String, size: Long?): ResolvedDownload {
         val url = "https://archive.org/download/$identifier/${urlEncodePath(filename)}"
         Log.i(TAG, "Resolved -> $url")
-        return ResolvedDownload(siteName = siteName, filename = filename, downloadUrl = url, sizeBytes = size)
+        // A signed-in account's cookies go with every Archive download: they're what opens sign-in-only
+        // copies, and they're harmless on open ones.
+        val headers = SettingsStore.archive.value?.let { mapOf("Cookie" to it.cookieHeader) }.orEmpty()
+        return ResolvedDownload(
+            siteName = siteName,
+            filename = filename,
+            downloadUrl = url,
+            sizeBytes = size,
+            headers = headers,
+            connections = CONNECTIONS,
+        )
     }
 
     // Largest genuine payload in an item, ignoring IA's derived sidecar files (_meta.xml, torrents,
@@ -247,24 +349,6 @@ object InternetArchiveSource : RomSource {
         return extensionOf(name) in setOf("md5", "sha1", "xml", "sqlite", "torrent")
     }
 
-    // Internet Archive search for a game title is full of non-game items that merely mention it:
-    // Thingiverse 3D prints, Garry's Mod addons, wikis, soundtracks, amiibo/figure scans, fan mods.
-    // Drop them so item-title-trust can't grab, say, a "Breath of the Wild Logo" .stl.
-    private val JUNK_ID_PREFIXES = listOf("thingiverse-", "gmod_", "miraheze-", "wiki-")
-    private val JUNK_TITLE_WORDS = setOf(
-        "logo", "amiibo", "soundtrack", "ost", "lithophane", "papercraft", "keychain", "figure",
-        "figurine", "cosplay", "plush", "wallpaper", "ringtone", "sticker", "decal", "stencil",
-        "bookmark", "magnet", "cursor", "wiki", "tas", "speedrun", "trailer", "unboxing", "review",
-        "walkthrough", "guide", "manual", "scan", "papercraft", "diorama", "statue", "pendant",
-    )
-
-    private fun isJunkItem(doc: IaSearchDoc): Boolean {
-        if (JUNK_ID_PREFIXES.any { doc.identifier.startsWith(it, ignoreCase = true) }) return true
-        val title = doc.title?.lowercase() ?: return false
-        val words = title.split(Regex("[^a-z0-9]+")).toSet()
-        return words.any { it in JUNK_TITLE_WORDS }
-    }
-
     // Finds the IA item whose title/identifier carries the Switch Title ID and returns its main
     // payload (the dump, usually a .zip/.nsp). Title-ID match is unambiguous, so we trust the
     // archive and let ArchiveExtractor pull the .nsp out of it.
@@ -274,9 +358,8 @@ object InternetArchiveSource : RomSource {
             if (tid !in alnum(doc.identifier) && tid !in alnum(doc.title ?: "")) continue
             val files = metadataFiles(doc.identifier)
             val file = pickTitleIdPayload(files, tid) ?: continue
-            val url = "https://archive.org/download/${doc.identifier}/${urlEncodePath(file.name)}"
-            Log.i(TAG, "Resolved Title ID $titleId -> $url")
-            return ResolvedDownload(siteName, file.name, url, file.size?.toLongOrNull())
+            Log.i(TAG, "Resolved Title ID $titleId -> ${doc.identifier}/${file.name}")
+            return downloadAll(doc.identifier, ArchiveVolumes.setOf(file, files) { it.name })
         }
         return null
     }
@@ -284,8 +367,8 @@ object InternetArchiveSource : RomSource {
     // Largest payload that carries the Title ID (so we get the right game, not a DLC/other title in
     // a shared item), falling back to the largest payload overall.
     private fun pickTitleIdPayload(files: List<IaFile>, tid: String): IaFile? {
-        // A direct Switch ROM, or an extractable archive wrapping one (tar/gz/zip/7z/rar).
-        val switchExts = RomMatcher.extensionsFor(Platform.SWITCH)
+        // A direct Switch / Switch 2 ROM, or an extractable archive wrapping one (tar/gz/zip/7z/rar).
+        val switchExts = Platform.entries.filter { it.isSwitchFamily }.flatMap { RomMatcher.extensionsFor(it) }.toSet()
         val candidates = files.filter {
             !isSidecar(it.name) &&
                 (extensionOf(it.name) in switchExts || extensionOf(it.name) in ARCHIVE_EXTENSIONS)
@@ -308,13 +391,14 @@ object InternetArchiveSource : RomSource {
         return fetchDocs(q)
     }
 
-    private fun fetchDocs(q: String): List<IaSearchDoc> {
+    private fun fetchDocs(q: String, sort: String? = null, rows: Int = 25): List<IaSearchDoc> {
         val url = "https://archive.org/advancedsearch.php".toHttpUrl().newBuilder()
             .addQueryParameter("q", q)
             .addQueryParameter("fl[]", "identifier")
             .addQueryParameter("fl[]", "title")
-            .addQueryParameter("rows", "25")
+            .addQueryParameter("rows", rows.toString())
             .addQueryParameter("output", "json")
+            .apply { if (sort != null) addQueryParameter("sort[]", sort) }
             .build()
         val request = Request.Builder().url(url).header("Accept", "application/json").build()
         return runCatching {
@@ -341,20 +425,28 @@ object InternetArchiveSource : RomSource {
         }
     }
 
-    private fun metadataFiles(identifier: String): List<IaFile> {
+    // An item's files, or none when it can't be downloaded (it's for signed-in archive.org users
+    // only and nobody is signed in, so the Archive would answer 401) or couldn't be read.
+    private fun metadataFiles(identifier: String): List<IaFile> = fetchItem(identifier)?.usableFiles().orEmpty()
+
+    private fun IaItem.usableFiles(): List<IaFile> = if (loginOnly && SettingsStore.archive.value == null) emptyList() else files
+
+    // An item's files and whether it's login-only. Null when the Archive couldn't be reached.
+    private fun fetchItem(identifier: String): IaItem? {
         val request = Request.Builder()
             .url("https://archive.org/metadata/$identifier")
             .header("Accept", "application/json")
             .build()
         return runCatching {
             HttpClient.get().newCall(request).execute().use { response ->
-                if (!response.isSuccessful) return@runCatching emptyList()
-                val body = response.body?.string() ?: return@runCatching emptyList()
-                json.decodeFromString<IaMetadata>(body).files
+                if (!response.isSuccessful) return@runCatching null
+                val body = response.body?.string() ?: return@runCatching null
+                val meta = json.decodeFromString<IaMetadata>(body)
+                IaItem(meta.files, loginOnly = meta.metadata?.restricted() == true)
             }
         }.getOrElse {
             Log.w(TAG, "IA metadata fetch failed for $identifier", it)
-            emptyList()
+            null
         }
     }
 
@@ -373,10 +465,21 @@ object InternetArchiveSource : RomSource {
 private data class IaSearchDoc(val identifier: String, val title: String? = null)
 
 @Serializable
-private data class IaMetadata(val files: List<IaFile> = emptyList())
+private data class IaMetadata(val files: List<IaFile> = emptyList(), val metadata: IaItemMetadata? = null)
+
+// "access-restricted-item": downloads need a signed-in archive.org account (401 otherwise).
+@Serializable
+private data class IaItemMetadata(
+    @kotlinx.serialization.SerialName("access-restricted-item") val accessRestricted: kotlinx.serialization.json.JsonElement? = null,
+) {
+    fun restricted(): Boolean = (accessRestricted as? JsonPrimitive)?.contentOrNull?.equals("true", ignoreCase = true) == true
+}
 
 @Serializable
-private data class IaFile(
+internal data class IaItem(val files: List<IaFile>, val loginOnly: Boolean = false)
+
+@Serializable
+internal data class IaFile(
     val name: String,
     val size: String? = null,
     val format: String? = null,

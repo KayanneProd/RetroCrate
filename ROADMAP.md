@@ -52,7 +52,7 @@ launcher (ES-DE, the Thor's frontend) picks them up. Ideas that turn it into a l
 - **Vimm's needs you for every download.** Auto skips it; each pick shows the check page.
 - **The in-app web pages (Vimm's, NXBrew) need the touchscreen.** The D-pad can't reach the check box or the ad page.
 - **No integrity check** against No-Intro/Redump hashes.
-- **No multi-part joining** (NXBrew `Part1`/`Part2`, `.001/.002`).
+- **Each part of a split NXBrew game has its own ad page,** so a 3-part game means three taps through ads (chained, one after another).
 - **Cold start cost:** about 200 MB of churn building the catalog in memory.
 - **Source changes are invisible** until a download fails.
 - **Updating the app is manual:** you install each APK by hand.
@@ -69,8 +69,9 @@ Each track is a set of small, separately shippable slices.
   **pause/resume** in Downloads.
 - **A2 — Integrity check.** Partly done: truncated `.nsp` files are rejected, as is any transfer shorter than its declared
   size. Still to do: check CRC/MD5 against No-Intro/Redump where the source or OpenVGDB has it, and show a "Verified" badge.
-- **A3 — Multi-part joining.** Put `Part1`/`Part2` and `.001/.002` sets back together before extraction. This unlocks big
-  Switch releases that can't finish today.
+- **A3 — Multi-part joining.** ✅ Done in 2.2.0-beta.4. NXBrew `Part1`/`Part2` rows, `.partN.rar`, `.rar`+`.r00`, and
+  `.001/.002` sets (archive or raw split) from NXBrew, debrid and Internet Archive download as one item under one progress
+  bar, extract or join into the game, and the parts are deleted.
 - **A4 — Switch: complete in one go.** The groundwork is in (extras download alongside, into `Updates/` and `DLC/`). Next:
   1. After the base game, offer "Also get the latest update and DLC?" in one step.
   2. Use titledb's version data for an **"Update available" badge** when a newer update than the one on the device exists.
@@ -85,6 +86,24 @@ Each track is a set of small, separately shippable slices.
   that works, let Auto use Vimm's again.
 
 ### Track C — Discovery & delight
+- **C0 — Honest popularity.** *(Done in 2.2.0-beta.1.)* "Popular now" and Featured used Internet Archive's
+  all-time download counts, so decades-old uploads (Oregon Trail, Lode Runner, Cool World) showed up on repeat.
+  - Popularity is now Wikipedia page views over the last 30 days. Articles that aren't about a single video game
+    (films, characters, series) are dropped.
+  - The lookup runs weekly in GitHub Actions (`tools/popularity`, `.github/workflows/popularity.yml`) and publishes
+    `popularity.json` on the `data` branch. The app downloads that one file, so the rails show in about a second.
+  - Home now has **Popular now** (this year and the two before) and **Trending classics** (older games).
+  - Featured mixes both with the newest releases and skips games it showed recently.
+- **C0b — No hand-kept lists.** *(Done in 2.2.0-beta.3.)* Every list of names the catalog and sources relied on
+  now comes from data:
+  - Shovelware: a Switch publisher is a mill when hundreds of its games have almost no Wikipedia articles, a
+    statistical test against the whole eShop. Indies with a few games are never flagged. New Arrivals gives each
+    publisher one slot.
+  - Languages, Switch 2 Editions and bundles come from titledb's own fields (language list, shared program id).
+  - Internet Archive collections are found by searching for the console's name. Junk items are rejected because
+    their titles add words that aren't part of the game's name.
+  - File hosts come from Real-Debrid's and Premiumize's published host lists. Torrent trackers come from a daily
+    tested public list plus the indexer site's own trackers.
 - **C1 — Wishlist "now available."** A check you trigger yourself that flags wishlisted games a source can now provide, Steam-style.
 - **C2 — Discovery Queue.** Steam's signature: step through games you haven't seen, weighted toward the platforms and genres
   you own. One button per game: wishlist, skip, or install.

@@ -17,6 +17,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
+import com.kayanne.retrocrate.core.ui.scrollsToTopOnFocus
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
@@ -75,6 +77,7 @@ internal fun BrowseContent(
     onToggleSaved: () -> Unit,
 ) {
     var focusedArt by remember { mutableStateOf<String?>(null) }
+    val listState = rememberLazyListState()
 
     Box(Modifier.fillMaxSize().background(CrateColors.Bg)) {
         AmbientBackdrop(imageUrl = focusedArt ?: state.games.firstOrNull()?.boxArtUrl, sharp = false)
@@ -84,6 +87,7 @@ internal fun BrowseContent(
                 packShelfRows(state.games, ShelfHeight, ShelfGap, maxWidth - Edge * 2)
             }
             LazyColumn(
+                state = listState,
                 // Starts below the back button (see fadingEdges) and runs on under the hint bar.
                 modifier = Modifier.fillMaxSize().padding(top = 56.dp).fadingEdges(bottom = 0.dp),
                 contentPadding = PaddingValues(top = 8.dp, bottom = 72.dp),
@@ -92,7 +96,7 @@ internal fun BrowseContent(
                 item(key = "header") {
                     Header(state, onOpenGame, onToggleSaved, Modifier.padding(horizontal = Edge).padding(bottom = 8.dp))
                 }
-                if (state.games.isEmpty()) {
+                if (state.loaded && state.games.isEmpty()) {
                     item(key = "empty") {
                         Text(
                             "No games here yet.",
@@ -121,7 +125,7 @@ internal fun BrowseContent(
             }
         }
 
-        BackButton(onBack = onBack, modifier = Modifier.align(Alignment.TopStart))
+        BackButton(onBack = onBack, modifier = Modifier.align(Alignment.TopStart).scrollsToTopOnFocus(listState))
         ControllerHints(
             hints = listOf(Hint("A", "Select"), Hint("B", "Back")),
             modifier = Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.navigationBars),
@@ -149,7 +153,11 @@ private fun Header(
             )
             val count = "${state.games.size} game${if (state.games.size == 1) "" else "s"}"
             Text(
-                if (isCollection) "$count · in release order" else count,
+                when {
+                    !state.loaded -> "Loading…"
+                    isCollection -> "$count · in release order"
+                    else -> count
+                },
                 style = MaterialTheme.typography.bodyMedium,
                 color = CrateColors.TextSecondary,
             )

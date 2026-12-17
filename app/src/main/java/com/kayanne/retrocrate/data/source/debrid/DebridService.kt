@@ -1,6 +1,7 @@
 package com.kayanne.retrocrate.data.source.debrid
 
 import com.kayanne.retrocrate.data.persistence.DebridSettings
+import com.kayanne.retrocrate.data.source.ArchiveVolumes
 import com.kayanne.retrocrate.data.source.ResolveQuery
 import com.kayanne.retrocrate.data.source.ResolvedDownload
 import com.kayanne.retrocrate.data.source.RomMatcher
@@ -59,4 +60,27 @@ internal fun pickDebridFile(files: List<DebridFile>, query: ResolveQuery): Debri
     val exts = RomMatcher.extensionsFor(query.platform)
     val native = files.filter { it.name.substringAfterLast('.', "").lowercase() in exts }
     return native.maxByOrNull { it.sizeBytes ?: 0L }
+}
+
+// Like pickDebridFile, but a big game split into volumes (Game.part1.rar, part2, …) is matched by the
+// name the set goes by ("Game.rar") and comes back whole, in volume order, so the download gets
+// every volume. A single file comes back alone.
+internal fun pickDebridSet(files: List<DebridFile>, query: ResolveQuery): List<DebridFile>? {
+    if (files.isEmpty()) return null
+    val bySetName = files.groupBy { ArchiveVolumes.setDisplayName(it.name) }
+    val representatives = bySetName.map { (setName, members) ->
+        DebridFile(setName, members.sumOf { it.sizeBytes ?: 0L }.takeIf { members.all { m -> m.sizeBytes != null } }, setName)
+    }
+    val picked = pickDebridFile(representatives, query) ?: return null
+    val members = bySetName.getValue(picked.ref)
+    return ArchiveVolumes.setOf(members.first(), members) { it.name }
+}
+
+// Debrid services serve a file to one person over several connections at once.
+internal const val DEBRID_CONNECTIONS = 4
+
+// A picked set as one download: the first volume, carrying the rest.
+internal fun List<DebridFile>.toResolved(site: String, link: (DebridFile) -> String = { it.ref }): ResolvedDownload {
+    val volumes = map { ResolvedDownload(site, it.name, link(it), it.sizeBytes, connections = DEBRID_CONNECTIONS) }
+    return volumes.first().copy(moreVolumes = volumes.drop(1))
 }

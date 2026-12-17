@@ -11,6 +11,7 @@ private const val WIDE = 1.43f   // US SNES / N64 / Wii U-style landscape boxes
 private const val SQUARE = 1.0f  // jewel cases, GBA/GB cartridge boxes
 private const val TALL = 0.71f   // Genesis clamshells, DVD keep cases
 private const val DS = 0.9f      // DS / 3DS cases
+private const val BLU_RAY = 0.8f  // PS3 Blu-ray cases
 
 private val NINTENDO_RED = Color(0xFFFF6B6B)
 private val SNES = Color(0xFFB39DFF)
@@ -21,6 +22,7 @@ private val SONY = Color(0xFFC9D2DE)
 private val SONY_TEAL = Color(0xFF2FD3E0)
 private val ATARI = Color(0xFFFF9F43)
 private val OTHER = Color(0xFFFFC83D)
+private val XBOX_GREEN = Color(0xFF5DC21E)
 
 val Platform.style: PlatformStyle
     get() = when (this) {
@@ -31,6 +33,7 @@ val Platform.style: PlatformStyle
         Platform.WII -> PlatformStyle(Color(0xFF9FE7FF), "WII", TALL)
         Platform.WII_U -> PlatformStyle(Color(0xFF29B6F6), "WII U", TALL)
         Platform.SWITCH -> PlatformStyle(NINTENDO_RED, "SWITCH", 0.62f)
+        Platform.SWITCH_2 -> PlatformStyle(Color(0xFFFF4757), "SWITCH 2", 0.62f)
         Platform.GAME_BOY -> PlatformStyle(Color(0xFFB5C99A), "GB", SQUARE)
         Platform.GAME_BOY_COLOR -> PlatformStyle(Color(0xFFFFD166), "GBC", SQUARE)
         Platform.GAME_BOY_ADVANCE -> PlatformStyle(HANDHELD, "GBA", SQUARE)
@@ -53,6 +56,8 @@ val Platform.style: PlatformStyle
         Platform.THREEDO -> PlatformStyle(OTHER, "3DO", SQUARE)
         Platform.PS1 -> PlatformStyle(SONY, "PS1", SQUARE)
         Platform.PS2 -> PlatformStyle(SONY_TEAL, "PS2", TALL)
+        Platform.PS3 -> PlatformStyle(SONY, "PS3", BLU_RAY)
         Platform.PSP -> PlatformStyle(SONY, "PSP", 0.58f)
         Platform.PS_VITA -> PlatformStyle(SONY_TEAL, "VITA", 0.83f)
+        Platform.XBOX_360 -> PlatformStyle(XBOX_GREEN, "X360", TALL)
     }

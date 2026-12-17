@@ -197,7 +197,7 @@ class ControllerNavigationTest {
         compose.waitForIdle()
         val trail = mutableListOf(focusedLabel())
         repeat(3) { press(KeyEvent.KEYCODE_DPAD_DOWN); trail += focusedLabel() }
-        assertTrue("trail $trail", trail[0].startsWith("Best match"))
+        assertTrue("trail $trail", trail[0].startsWith("Check every source"))
         assertTrue("trail $trail", trail.any { "Vimm" in it } && trail.any { "Internet Archive" in it })
         press(KeyEvent.KEYCODE_DPAD_UP)
         assertTrue(focusedLabel(), "Vimm" in focusedLabel())
