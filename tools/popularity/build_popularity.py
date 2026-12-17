@@ -47,6 +47,7 @@ WIKI_API = "https://en.wikipedia.org/w/api.php"
 PAGEVIEWS_API = "https://wikimedia.org/api/rest_v1/metrics/pageviews/per-article/en.wikipedia/all-access/user"
 DAYS = 30
 VIEW_WORKERS = 4    # parallel page-view requests; Wikimedia allows far more, this stays polite
+VIEWS_BUDGET = 90 * 60  # seconds for page views; the lookup before it takes about an hour, the job has 240 minutes
 USER_AGENT = "RetroCrate-popularity/1.0 (weekly batch job for a personal game catalog app)"
 
 ENGLISH_REGION_WORDS = ("usa", "world", "europe", "australia", "canada", "uk", "united kingdom", "united states")
@@ -280,35 +281,97 @@ def sum_views(body):
     return sum(item.get("views") or 0 for item in (body.get("items") or []))
 
 
-def article_views(article, window):
+class Throttle:
+    """One pause shared by every page-view worker. When Wikimedia says "too many requests", all of
+    them wait out the time it asks for, instead of each retrying on its own and keeping the limit hit."""
+
+    def __init__(self, clock=time.monotonic, sleep=time.sleep):
+        import threading
+        self.lock = threading.Lock()
+        self.until = 0.0
+        self.clock = clock
+        self.sleep = sleep
+
+    def wait(self):
+        while True:
+            with self.lock:
+                left = self.until - self.clock()
+            if left <= 0:
+                return
+            self.sleep(left)
+
+    def back_off(self, seconds):
+        with self.lock:
+            self.until = max(self.until, self.clock() + seconds)
+
+
+def article_views(article, window, throttle=None, get=None):
+    """The article's views in the window; 0 when none were recorded; None when it couldn't be read."""
+    throttle = throttle or Throttle()
+    get = get or http_get
     name = urllib.parse.quote(article.replace(" ", "_"), safe="")
     url = f"{PAGEVIEWS_API}/{name}/daily/{window[0]}/{window[1]}"
     for attempt in range(8):
+        throttle.wait()
         try:
-            return sum_views(json.loads(http_get(url)))
+            return sum_views(json.loads(get(url)))
         except urllib.error.HTTPError as e:
             if e.code == 404:  # no views recorded in the window
                 return 0
             wait = int(e.headers.get("Retry-After") or 0) or 2 * (attempt + 1)
-            time.sleep(wait)
+            throttle.back_off(wait)
         except Exception:
-            time.sleep(2 * (attempt + 1))
+            throttle.back_off(2 * (attempt + 1))
     log(f"no page views for {article}")
     return None
 
 
-def add_views(stats):
-    """Fills in each game's views, one request per distinct article."""
+def add_views(stats, previous_views=None, budget=VIEWS_BUDGET, fetch=None, clock=time.monotonic):
+    """Fills in each game's views, one request per distinct article. Articles not reached within
+    [budget] seconds (Wikimedia throttling hard) keep last run's count, so one slow week can't stop
+    the whole file from being published."""
     from concurrent.futures import ThreadPoolExecutor
+    import threading
     window = views_window()
     articles = sorted({s["article"] for s in stats.values()})
+    previous_views = previous_views or {}
+    throttle = Throttle()
+    fetch = fetch or (lambda a: article_views(a, window, throttle))
+    deadline = clock() + budget
+    done = [0]
+    count_lock = threading.Lock()
+    late = []
+
+    def one(article):
+        if clock() > deadline:
+            late.append(article)
+            return previous_views.get(article)
+        v = fetch(article)
+        with count_lock:
+            done[0] += 1
+            if done[0] % 500 == 0:
+                log(f"  page views: {done[0]}/{len(articles)}")
+        return v
+
     with ThreadPoolExecutor(VIEW_WORKERS) as pool:
-        views = dict(zip(articles, pool.map(lambda a: article_views(a, window), articles)))
+        views = dict(zip(articles, pool.map(one, articles)))
     failed = sum(1 for v in views.values() if v is None)
-    log(f"page views for {len(articles)} articles ({failed} failed)")
+    log(f"page views for {len(articles)} articles ({failed} failed, {len(late)} past the time budget kept last run's count)")
     for s in stats.values():
         s["views"] = views.get(s["article"]) or 0
     return stats
+
+
+def previous_article_views(path):
+    """Last published file's views by article, for articles this run doesn't reach in time."""
+    if not path:
+        return {}
+    try:
+        with open(path, encoding="utf-8") as f:
+            stats = json.load(f).get("stats", {})
+    except (OSError, ValueError):
+        return {}
+    return {s["article"]: s.get("views") or 0 for s in stats.values() if s.get("article")}
 
 
 def lookup(titles):
@@ -395,7 +458,7 @@ def main():
         titles = titles[: args.limit]
     log(f"{len(titles)} unique titles to look up")
 
-    stats = add_views(remake_stats(dated, lookup(titles)))
+    stats = add_views(remake_stats(dated, lookup(titles)), previous_article_views(args.previous))
     # Every game found is kept, views or not: the app ranks them, "has an article about a video
     # game" is itself a useful signal, and the article links a game's regional names (Bully and
     # Canis Canem Edit) whatever its views were this month, or if its views couldn't be read.

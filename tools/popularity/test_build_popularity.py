@@ -132,5 +132,39 @@ class CatalogTest(unittest.TestCase):
         self.assertIn("Super Metroid", titles)
 
 
+class ThrottleTest(unittest.TestCase):
+    def test_a_too_many_requests_pauses_every_worker(self):
+        now = [0.0]
+        slept = []
+
+        def sleep(s):
+            slept.append(s)
+            now[0] += s
+
+        t = bp.Throttle(clock=lambda: now[0], sleep=sleep)
+        t.back_off(30)
+        t.wait()
+        t.wait()  # the pause is over: no second wait
+        self.assertEqual(slept, [30])
+
+    def test_articles_past_the_budget_keep_last_runs_count(self):
+        now = [0.0]
+
+        def fetch(article):
+            now[0] += 10  # every lookup takes 10 "seconds"
+            return 100
+
+        stats = {f"G{i}": {"article": f"A{i}", "year": 2020} for i in range(6)}
+        bp.VIEW_WORKERS_SAVED = bp.VIEW_WORKERS
+        bp.VIEW_WORKERS = 1
+        try:
+            out = bp.add_views(stats, previous_views={"A5": 7}, budget=25, fetch=fetch, clock=lambda: now[0])
+        finally:
+            bp.VIEW_WORKERS = bp.VIEW_WORKERS_SAVED
+        self.assertEqual(out["G0"]["views"], 100)
+        self.assertEqual(out["G5"]["views"], 7)   # past the budget: last run's count
+        self.assertEqual(out["G4"]["views"], 0)   # past the budget, never counted before
+
+
 if __name__ == "__main__":
     unittest.main()
