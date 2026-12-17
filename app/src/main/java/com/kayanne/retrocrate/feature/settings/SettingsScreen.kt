@@ -1,6 +1,7 @@
 package com.kayanne.retrocrate.feature.settings
 
 import com.kayanne.retrocrate.core.ui.scrollsToEndOnDown
+import com.kayanne.retrocrate.core.ui.ScrollToTopWithTopBar
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -175,8 +176,19 @@ internal fun SettingsContent(
             .background(CrateColors.Bg)
             .padding(top = contentPadding.calculateTopPadding() + 16.dp, bottom = contentPadding.calculateBottomPadding() + 24.dp),
     ) {
+        // The section list scrolls when the screen is too short for it, so the last one is never
+        // cut off; both sides go back to their tops when Up reaches the tabs.
+        val sectionScroll = rememberScrollState()
+        val pageScroll = rememberScrollState()
+        ScrollToTopWithTopBar(sectionScroll)
+        ScrollToTopWithTopBar(pageScroll)
         Column(
-            Modifier.width(272.dp).fillMaxHeight().padding(start = 32.dp, end = 16.dp),
+            Modifier
+                .width(272.dp)
+                .fillMaxHeight()
+                .scrollsToEndOnDown(sectionScroll)
+                .verticalScroll(sectionScroll)
+                .padding(start = 32.dp, end = 16.dp, top = 6.dp, bottom = 12.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             SettingsSection.entries.forEach { s ->
@@ -184,7 +196,6 @@ internal fun SettingsContent(
             }
         }
         Box(Modifier.width(1.dp).fillMaxHeight().background(CrateColors.Outline))
-        val pageScroll = rememberScrollState()
         Column(
             Modifier
                 .weight(1f)

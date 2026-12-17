@@ -1,6 +1,7 @@
 package com.kayanne.retrocrate.feature.detail
 
 import com.kayanne.retrocrate.core.ui.scrollsToEndOnDown
+import com.kayanne.retrocrate.core.ui.scrollsToTopOnFocus
 import android.net.Uri
 import android.view.KeyEvent as AndroidKeyEvent
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -40,6 +41,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -143,6 +145,7 @@ fun GameDetailScreen(
     val picker by viewModel.picker.collectAsStateWithLifecycle()
     val isWishlisted by viewModel.isWishlisted.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
+    val pageScroll = rememberScrollState()
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
 
@@ -232,10 +235,11 @@ fun GameDetailScreen(
                 onScreenshotUnusable = viewModel::onScreenshotUnusable,
                 onMoreDownloads = viewModel::onMoreDownloads,
                 onCancelExtra = viewModel::onCancelExtra,
+                pageScroll = pageScroll,
             )
         }
 
-        BackButton(onBack = onBack, modifier = Modifier.align(Alignment.TopStart))
+        BackButton(onBack = onBack, modifier = Modifier.align(Alignment.TopStart).scrollsToTopOnFocus(pageScroll))
         ControllerHints(
             hints = listOf(Hint("A", "Select"), Hint("X", if (isWishlisted) "Unwishlist" else "Wishlist"), Hint("B", "Back")),
             modifier = Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.navigationBars),
@@ -304,6 +308,7 @@ internal fun GamePage(
     onOpenUrl: (String) -> Unit,
     onScreenshotClick: (Int) -> Unit,
     onScreenshotUnusable: (String) -> Unit = {},
+    pageScroll: ScrollState = rememberScrollState(),
     onMoreDownloads: () -> Unit = {},
     onCancelExtra: (String) -> Unit = {},
 ) {
@@ -319,7 +324,6 @@ internal fun GamePage(
         // The first shot is usually the title screen: the most iconic, least HUD noise.
         val backdrop = state.screenshots.firstOrNull() ?: game.heroArtUrl
         AmbientBackdrop(imageUrl = backdrop ?: game.boxArtUrl, sharp = backdrop != null)
-        val pageScroll = rememberScrollState()
 
         Column(
             modifier = Modifier

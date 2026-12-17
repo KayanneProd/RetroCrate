@@ -34,6 +34,15 @@ fun ScrollToTopWithTopBar(state: LazyListState) {
     }
 }
 
+/** The same, for a page that scrolls as one column. */
+@Composable
+fun ScrollToTopWithTopBar(state: ScrollState) {
+    val topBarFocused = LocalTopBarFocused.current
+    LaunchedEffect(topBarFocused) {
+        if (topBarFocused && state.value > 0) state.animateScrollTo(0)
+    }
+}
+
 /**
  * For a page's first section (spotlight, header, search field): taking focus scrolls the list fully
  * to the top, not just far enough to show the focused button — so the page title isn't left cut off.
@@ -44,6 +53,17 @@ fun Modifier.scrollsToTopOnFocus(state: LazyListState): Modifier = composed {
         if (it.hasFocus && (state.firstVisibleItemIndex > 0 || state.firstVisibleItemScrollOffset > 0)) {
             scope.launch { state.animateScrollToItem(0) }
         }
+    }
+}
+
+/**
+ * The same, for a page that scrolls as one column; also for what sits above the page, such as its
+ * Back button: reaching it with Up shows the top of the page first, as reaching the tabs does.
+ */
+fun Modifier.scrollsToTopOnFocus(state: ScrollState): Modifier = composed {
+    val scope = rememberCoroutineScope()
+    onFocusChanged {
+        if (it.hasFocus && state.value > 0) scope.launch { state.animateScrollTo(0) }
     }
 }
 

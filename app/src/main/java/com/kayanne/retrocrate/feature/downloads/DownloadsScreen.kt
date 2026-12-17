@@ -1,6 +1,7 @@
 package com.kayanne.retrocrate.feature.downloads
 
 import com.kayanne.retrocrate.core.ui.scrollsToEndOnDown
+import com.kayanne.retrocrate.core.ui.scrollsToTopOnFocus
 import com.kayanne.retrocrate.data.download.DownloadKeys
 import android.net.Uri
 import android.text.format.DateUtils
@@ -146,7 +147,7 @@ internal fun DownloadsContent(
             }
         }
 
-        BackButton(onBack = onBack, modifier = Modifier.align(Alignment.TopStart))
+        BackButton(onBack = onBack, modifier = Modifier.align(Alignment.TopStart).scrollsToTopOnFocus(pageScroll))
         ControllerHints(
             hints = listOf(Hint("A", "Select"), Hint("B", "Back")),
             modifier = Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.navigationBars),
